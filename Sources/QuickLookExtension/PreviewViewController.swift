@@ -1,5 +1,5 @@
 import Cocoa
-import QuickLookUI
+@preconcurrency import QuickLookUI
 import UniformTypeIdentifiers
 
 /// 快速查看（空格预览）扩展：展示压缩包内容列表。
