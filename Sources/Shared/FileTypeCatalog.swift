@@ -2,7 +2,7 @@ import Foundation
 import UniformTypeIdentifiers
 
 /// 单个文件类型的关联配置项。
-struct FileTypeAssociation: Codable, Equatable {
+struct FileTypeAssociation: Codable, Equatable, Sendable {
     /// 小写后缀（不含点），如 "7z"、"cbz"。
     var ext: String
     /// 是否关联（即由 7-Zip GUI 作为默认打开方式）。
@@ -13,13 +13,13 @@ struct FileTypeAssociation: Codable, Equatable {
 /// 内置后缀顺序来自 `ArchiveNaming.archiveExtensionOrder`，避免两处列表漂移。
 enum FileTypeCatalog {
     private static let builtinTitles: [String: String] = [
-        "7z": "7-Zip 归档", "zip": "ZIP 归档", "rar": "RAR 归档", "tar": "TAR 归档",
-        "gz": "GZIP 归档", "tgz": "TAR.GZ 归档", "bz2": "BZIP2 归档", "tbz": "TAR.BZ2 归档",
-        "tbz2": "TAR.BZ2 归档", "xz": "XZ 归档", "txz": "TAR.XZ 归档", "zst": "Zstandard 归档",
-        "tzst": "TAR.ZST 归档", "lzma": "LZMA 归档", "cab": "CAB 归档", "iso": "光盘映像",
-        "wim": "Windows 映像", "arj": "ARJ 归档", "lzh": "LZH 归档", "chm": "CHM 帮助文件",
-        "cpio": "CPIO 归档", "rpm": "RPM 包", "deb": "Debian 包", "xar": "XAR 归档",
-        "z": "compress 归档", "jar": "Java 归档", "apk": "Android 应用包",
+        "7z": L("7-Zip 归档"), "zip": L("ZIP 归档"), "rar": L("RAR 归档"), "tar": L("TAR 归档"),
+        "gz": L("GZIP 归档"), "tgz": L("TAR.GZ 归档"), "bz2": L("BZIP2 归档"), "tbz": L("TAR.BZ2 归档"),
+        "tbz2": L("TAR.BZ2 归档"), "xz": L("XZ 归档"), "txz": L("TAR.XZ 归档"), "zst": L("Zstandard 归档"),
+        "tzst": L("TAR.ZST 归档"), "lzma": L("LZMA 归档"), "cab": L("CAB 归档"), "iso": L("光盘映像"),
+        "wim": L("Windows 映像"), "arj": L("ARJ 归档"), "lzh": L("LZH 归档"), "chm": L("CHM 帮助文件"),
+        "cpio": L("CPIO 归档"), "rpm": L("RPM 包"), "deb": L("Debian 包"), "xar": L("XAR 归档"),
+        "z": L("compress 归档"), "jar": L("Java 归档"), "apk": L("Android 应用包"),
     ]
 
     /// 内置类型（顺序稳定）：后缀 + 中文说明。

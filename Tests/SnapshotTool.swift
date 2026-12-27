@@ -1,5 +1,6 @@
 import AppKit
 
+@MainActor
 enum SnapshotTool {
     static func run(archivePath: String, outputPath: String, preferring substring: String? = nil) -> Int32 {
         let app = NSApplication.shared

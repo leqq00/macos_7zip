@@ -24,7 +24,9 @@ make snapshots        # 离屏渲染界面截图到 build/snapshots/
 ## 代码约定
 
 - 所有对话、注释、错误信息使用中文；关键逻辑注释解释“为什么”而非“是什么”。
+- 并发：构建启用 `-strict-concurrency=targeted`；UI 控制器/`Workflow`/`OperationRunner`/`SettingsStore` 主 Actor 隔离，后台工作通过 `runInBackgroundResult` 或 `runInBackground` 执行，跨队列传递的闭包/快照必须显式保证线程安全（参考 `@unchecked Sendable` + 锁的既有用法）。
 - UI 操作在主线程，压缩/解压与文件删除在后台队列；不要在主线程同步写盘或批量删除文件。
+- 用户可见文案使用 `L("中文原文")`（带参数用 `L("…%@…", 参数)` 并在 `Resources/en.lproj/Localizable.strings` 同步英文翻译）；新增对话框优先用 NSStackView + Auto Layout（参考 `ExtractSheetController`）。
 - 新增用户可见操作必须提供键盘可达路径与快捷键（`Shortcuts.swift` 集中定义），并在测试中检查无冲突。
 - 不要引入新的第三方依赖；压缩引擎只使用内置 7zz 或系统 libarchive。
 

@@ -1,6 +1,7 @@
 import AppKit
 
 /// 无界面自测：验证压缩、解压、列表解析、加密、修改、tar.gz 透明处理等核心能力。
+@MainActor
 enum SelfTest {
     static func run() -> Bool {
         let z = SevenZip.shared
@@ -67,11 +68,11 @@ enum SelfTest {
             check(fm.fileExists(atPath: out.appendingPathComponent("__MACOSX/junk.txt").path), "解压垃圾条目")
             check(fm.fileExists(atPath: out.appendingPathComponent("pic.png").path), "解压 PNG")
 
-            // 3. 提取单个条目
+            // 3. 解压单个条目
             let outOne = root.appendingPathComponent("out-one", isDirectory: true)
             try z.extract(archive: zipURL, entries: ["sub/b.txt"], to: outOne)
-            check(fm.fileExists(atPath: outOne.appendingPathComponent("sub/b.txt").path), "提取单个条目")
-            check(!fm.fileExists(atPath: outOne.appendingPathComponent("a.txt").path), "只提取指定条目")
+            check(fm.fileExists(atPath: outOne.appendingPathComponent("sub/b.txt").path), "解压单个条目")
+            check(!fm.fileExists(atPath: outOne.appendingPathComponent("a.txt").path), "只解压指定条目")
 
             // 4. 删除与清理
             try z.deleteEntries(archive: zipURL, entries: ["__MACOSX", ".DS_Store"])
@@ -289,7 +290,7 @@ enum SelfTest {
             check(String(data: dashData, encoding: .utf8) == "secret-p", "extractData 正确读取 -p/ 开头条目")
             let outDash = root.appendingPathComponent("out-dash", isDirectory: true)
             try z.extract(archive: dashZip, entries: ["-p/out.txt"], to: outDash)
-            check(fm.fileExists(atPath: outDash.appendingPathComponent("-p/out.txt").path) && !fm.fileExists(atPath: outDash.appendingPathComponent("normal.txt").path), "提取 -p/ 开头条目不会提取整包")
+            check(fm.fileExists(atPath: outDash.appendingPathComponent("-p/out.txt").path) && !fm.fileExists(atPath: outDash.appendingPathComponent("normal.txt").path), "解压 -p/ 开头条目不会解压整包")
             try z.deleteEntries(archive: dashZip, entries: ["-p/out.txt"])
             let dashAfterDelete = try z.list(archive: dashZip)
             check(!dashAfterDelete.allNodes.contains { $0.path == "-p/out.txt" } && dashAfterDelete.allNodes.contains { $0.path == "normal.txt" }, "删除 -p/ 开头条目不会清空压缩包")
@@ -494,8 +495,8 @@ enum SelfTest {
             let mixedInfo = assembleArchiveInfo(url: URL(fileURLWithPath: "/tmp/mix.zip"), format: "zip", physicalSize: 0,
                                                 entries: [("a.txt", mixedEnc), ("b.txt", mixedPlain)],
                                                 headerEncrypted: false, solid: false, method: "")
-            check(!Workflow.selectionNeedsPassword(info: mixedInfo, entries: ["b.txt"]), "混合加密 zip 提取明文条目无需密码")
-            check(Workflow.selectionNeedsPassword(info: mixedInfo, entries: ["a.txt"]), "混合加密 zip 提取加密条目需要密码")
+            check(!Workflow.selectionNeedsPassword(info: mixedInfo, entries: ["b.txt"]), "混合加密 zip 解压明文条目无需密码")
+            check(Workflow.selectionNeedsPassword(info: mixedInfo, entries: ["a.txt"]), "混合加密 zip 解压加密条目需要密码")
             check(Workflow.selectionNeedsPassword(info: mixedInfo, entries: nil), "混合加密 zip 全部解压需要密码")
             let legacyPw = #"{"excludeJunkWhenCompressing":true,"compressionThreads":0,"lastCompressionOptions":{"format":"7z","level":5,"threads":0,"password":"leaked","encryptNames":false,"volumeSize":"","solid":true,"excludeJunk":true}}"#.data(using: .utf8)!
             let decodedPw = try JSONDecoder().decode(AppSettings.self, from: legacyPw)
@@ -547,7 +548,7 @@ enum SelfTest {
                 ("打开压缩包…", Shortcuts.openArchive), ("压缩文件或文件夹…", Shortcuts.newArchive),
                 ("设置…", Shortcuts.settings), ("显示/隐藏预览", Shortcuts.togglePreview),
                 ("列表视图", Shortcuts.listView), ("网格视图", Shortcuts.gridView), ("刷新", Shortcuts.refresh),
-                ("预览所选文件", Shortcuts.preview), ("提取…", Shortcuts.extract), ("全部解压…", Shortcuts.extractAll),
+                ("预览所选文件", Shortcuts.preview), ("解压所选…", Shortcuts.extract), ("全部解压…", Shortcuts.extractAll),
                 ("添加文件…", Shortcuts.addFiles), ("删除", Shortcuts.delete), ("清理", Shortcuts.clean),
                 ("重命名…", Shortcuts.rename), ("在访达中显示压缩包", Shortcuts.reveal),
                 ("取消当前操作", Shortcuts.cancelOperation), ("快捷键速查…", Shortcuts.shortcutHelp),
@@ -694,7 +695,7 @@ enum SelfTest {
                   "设置窗口初始焦点在第一个开关")
             check(fileTypesWindow.window?.initialFirstResponder is KeyTableView,
                   "文件类型关联窗口初始焦点在类型表格")
-            check(delegate.validateMenuItem(menuItems["提取…"]!) == false
+            check(delegate.validateMenuItem(menuItems["解压所选…"]!) == false
                   && delegate.validateMenuItem(menuItems["打开压缩包…"]!) == true
                   && delegate.validateMenuItem(menuItems["取消当前操作"]!) == false,
                   "无主窗口时主窗口操作菜单禁用、打开菜单可用、取消操作禁用")

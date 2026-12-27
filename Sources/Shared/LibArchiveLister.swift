@@ -87,6 +87,9 @@ enum LibArchiveLister {
                                    modified: modified, isDirectory: isDirectory, isEncrypted: encrypted,
                                    method: "", crc: "", attributes: isDirectory ? "D" : "", isSynthetic: false)
             entries.append((key, node))
+            guard entries.count <= ListParser.defaultMaxEntries else {
+                throw SevenZipError.failed(code: -1, message: "压缩包条目数超过上限（\(ListParser.defaultMaxEntries) 项），无法在图形界面中打开")
+            }
         }
 
         let rawFormat = laFormatName(handle).flatMap { String(cString: $0) } ?? ""

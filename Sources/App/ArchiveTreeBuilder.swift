@@ -23,13 +23,13 @@ enum ArchiveFilter: Int, CaseIterable {
 
     var title: String {
         switch self {
-        case .all: return "全部"
-        case .folders: return "文件夹"
-        case .images: return "图片"
-        case .documents: return "文档"
-        case .media: return "音视频"
+        case .all: return L("全部")
+        case .folders: return L("文件夹")
+        case .images: return L("图片")
+        case .documents: return L("文档")
+        case .media: return L("音视频")
         case .archives: return "压缩包"
-        case .others: return "其他"
+        case .others: return L("其他")
         }
     }
 

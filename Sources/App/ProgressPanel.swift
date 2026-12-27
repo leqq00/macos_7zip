@@ -1,6 +1,7 @@
 import AppKit
 
 /// 浮动进度面板（对应 FastZip 的「正在压缩/正在解压」小窗）。
+@MainActor
 final class ProgressPanelController {
     let panel: NSPanel
     private let iconView = NSImageView()
@@ -57,10 +58,10 @@ final class ProgressPanelController {
 
         cancelButton.bezelStyle = .regularSquare
         cancelButton.isBordered = false
-        cancelButton.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "取消")
+        cancelButton.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: L("取消"))
         cancelButton.contentTintColor = .secondaryLabelColor
         cancelButton.toolTip = "取消（\(Shortcuts.cancelOperation.display) 或 Esc）"
-        cancelButton.setAccessibilityLabel("取消当前操作")
+        cancelButton.setAccessibilityLabel(L("取消当前操作"))
         cancelButton.target = self
         cancelButton.action = #selector(cancelClicked)
         cancelButton.translatesAutoresizingMaskIntoConstraints = false

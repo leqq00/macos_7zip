@@ -1,6 +1,6 @@
 import AppKit
 
-/// 工具栏上的五个主操作（对应 FastZip：添加 / 提取 / 全部解压 / 删除 / 清理）。
+/// 工具栏上的五个主操作（对应 FastZip：添加 / 解压 / 全部解压 / 删除 / 清理）。
 enum ToolbarAction: String, CaseIterable {
     case add
     case extract
@@ -10,11 +10,11 @@ enum ToolbarAction: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .add: return "添加"
-        case .extract: return "提取"
-        case .extractAll: return "全部解压"
-        case .delete: return "删除"
-        case .clean: return "清理"
+        case .add: return L("添加")
+        case .extract: return L("解压")
+        case .extractAll: return L("全部解压")
+        case .delete: return L("删除")
+        case .clean: return L("清理")
         }
     }
 
@@ -30,11 +30,11 @@ enum ToolbarAction: String, CaseIterable {
 
     var tooltip: String {
         switch self {
-        case .add: return "向压缩包中添加文件或文件夹（\(Shortcuts.addFiles.display)）"
-        case .extract: return "提取所选文件（\(Shortcuts.extract.display)）"
-        case .extractAll: return "解压压缩包中的全部文件（\(Shortcuts.extractAll.display)）"
-        case .delete: return "删除所选条目（Delete 或 \(Shortcuts.delete.display)）"
-        case .clean: return "清理压缩包内的系统隐藏文件（\(Shortcuts.clean.display)）"
+        case .add: return L("向压缩包中添加文件或文件夹（%@）", Shortcuts.addFiles.display)
+        case .extract: return L("解压所选文件（%@）", Shortcuts.extract.display)
+        case .extractAll: return L("解压压缩包中的全部文件（%@）", Shortcuts.extractAll.display)
+        case .delete: return L("删除所选条目（Delete 或 %@）", Shortcuts.delete.display)
+        case .clean: return L("清理压缩包内的系统隐藏文件（%@）", Shortcuts.clean.display)
         }
     }
 
@@ -173,7 +173,7 @@ final class BigToolbarButton: NSView {
 /// 顶部工具栏（含标题栏区域，配合 fullSizeContentView 使用）。
 final class ToolbarView: NSView {
     let titleLabel = NSTextField(labelWithString: "7-Zip GUI")
-    private let filterLabel = NSTextField(labelWithString: "过滤器:")
+    private let filterLabel = NSTextField(labelWithString: L("过滤器:"))
     let filterPopup = NSPopUpButton()
     let viewSegment = NSSegmentedControl()
     let previewButton = NSButton()
@@ -230,10 +230,10 @@ final class ToolbarView: NSView {
 
         previewButton.isBordered = false
         previewButton.bezelStyle = .regularSquare
-        previewButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "预览")
+        previewButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: L("预览"))
         previewButton.contentTintColor = .controlAccentColor
-        previewButton.toolTip = "显示或隐藏预览面板（\(Shortcuts.togglePreview.display)）"
-        previewButton.setAccessibilityLabel("显示或隐藏预览面板")
+        previewButton.toolTip = L("显示或隐藏预览面板（%@）", Shortcuts.togglePreview.display)
+        previewButton.setAccessibilityLabel(L("显示或隐藏预览面板"))
         previewButton.target = self
         previewButton.action = #selector(previewClicked)
         addSubview(previewButton)
@@ -261,14 +261,13 @@ final class ToolbarView: NSView {
     }
 
     func setPreviewShown(_ shown: Bool) {
-        previewButton.image = NSImage(systemSymbolName: shown ? "eye" : "eye.slash", accessibilityDescription: "预览")
+        previewButton.image = NSImage(systemSymbolName: shown ? "eye" : "eye.slash", accessibilityDescription: L("预览"))
         previewButton.contentTintColor = shown ? .controlAccentColor : .secondaryLabelColor
     }
 
     override func layout() {
         super.layout()
         let w = bounds.width
-        let h = bounds.height
         titleLabel.frame = NSRect(x: 80, y: 5, width: w - 160, height: 18)
 
         var x: CGFloat = 14

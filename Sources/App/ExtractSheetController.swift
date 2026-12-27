@@ -9,6 +9,8 @@ struct ExtractDialogResult {
     var openFolder: Bool
 }
 
+/// 解压 sheet：使用 NSStackView + Auto Layout 布局（替代手算 frame），随文字宽度/本地化文案自适应。
+@MainActor
 final class ExtractSheetController: NSObject {
     let window: NSWindow
     let archiveURL: URL
@@ -30,93 +32,100 @@ final class ExtractSheetController: NSObject {
         let dir = archiveURL.deletingLastPathComponent()
         defaultDir = dir
         var base = ArchiveNaming.baseName(for: archiveURL)
-        if base.isEmpty { base = "解压文件" }
+        if base.isEmpty { base = L("解压文件") }
         separateDir = dir.appendingPathComponent(base, isDirectory: true)
 
-        let width: CGFloat = 540
-        let height: CGFloat = 300
-        let built = SheetBuilder.makeWindow(title: title, width: width, height: height)
+        let built = SheetBuilder.makeWindow(title: title, width: 540, height: 300)
         window = built.window
-        currentRadio = FocusableButton(radioButtonWithTitle: "当前文件夹", target: nil, action: nil)
-        separateRadio = FocusableButton(radioButtonWithTitle: "单独文件夹", target: nil, action: nil)
-        customRadio = FocusableButton(radioButtonWithTitle: "选择文件夹", target: nil, action: nil)
-        deleteCheckbox = FocusableButton(checkboxWithTitle: "解压完成后删除原压缩包", target: nil, action: nil)
-        openCheckbox = FocusableButton(checkboxWithTitle: "解压完成后打开文件夹", target: nil, action: nil)
+        currentRadio = FocusableButton(radioButtonWithTitle: L("当前文件夹"), target: nil, action: nil)
+        separateRadio = FocusableButton(radioButtonWithTitle: L("单独文件夹"), target: nil, action: nil)
+        customRadio = FocusableButton(radioButtonWithTitle: L("选择文件夹"), target: nil, action: nil)
+        deleteCheckbox = FocusableButton(checkboxWithTitle: L("解压完成后删除原压缩包"), target: nil, action: nil)
+        openCheckbox = FocusableButton(checkboxWithTitle: L("解压完成后打开文件夹"), target: nil, action: nil)
         super.init()
 
         let content = built.content
-
-        let header = NSTextField(labelWithString: "解压到")
+        let header = NSTextField(labelWithString: L("解压到"))
         header.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
-        header.frame = NSRect(x: 20, y: 18, width: 200, height: 18)
-        content.addSubview(header)
 
-        let radios = [currentRadio, separateRadio, customRadio]
-        let radioTitles = ["当前文件夹", "单独文件夹", "选择文件夹"]
-        for (i, r) in radios.enumerated() {
-            r.title = radioTitles[i]
+        for r in [currentRadio, separateRadio, customRadio] {
             r.font = NSFont.systemFont(ofSize: 13)
             r.target = self
             r.action = #selector(destinationChanged)
+            r.widthAnchor.constraint(equalToConstant: 118).isActive = true
         }
-        currentRadio.frame = NSRect(x: 24, y: 48, width: 120, height: 20)
-        separateRadio.frame = NSRect(x: 24, y: 78, width: 120, height: 20)
-        customRadio.frame = NSRect(x: 24, y: 108, width: 120, height: 20)
-        content.addSubview(currentRadio)
-        content.addSubview(separateRadio)
-        content.addSubview(customRadio)
 
-        let currentPath = NSTextField(labelWithString: dir.path)
-        currentPath.font = NSFont.systemFont(ofSize: 12)
-        currentPath.textColor = .secondaryLabelColor
-        currentPath.lineBreakMode = .byTruncatingMiddle
-        currentPath.frame = NSRect(x: 150, y: 50, width: width - 176, height: 16)
-        content.addSubview(currentPath)
-
-        let separatePath = NSTextField(labelWithString: separateDir.path)
-        separatePath.font = NSFont.systemFont(ofSize: 12)
-        separatePath.textColor = .secondaryLabelColor
-        separatePath.lineBreakMode = .byTruncatingMiddle
-        separatePath.frame = NSRect(x: 150, y: 80, width: width - 176, height: 16)
-        content.addSubview(separatePath)
-
+        func pathLabel(_ text: String) -> NSTextField {
+            let label = NSTextField(labelWithString: text)
+            label.font = NSFont.systemFont(ofSize: 12)
+            label.textColor = .secondaryLabelColor
+            label.lineBreakMode = .byTruncatingMiddle
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            label.toolTip = text
+            return label
+        }
+        let currentPath = pathLabel(dir.path)
+        let separatePath = pathLabel(separateDir.path)
         customPathLabel.font = NSFont.systemFont(ofSize: 12)
         customPathLabel.textColor = .secondaryLabelColor
         customPathLabel.lineBreakMode = .byTruncatingMiddle
-        customPathLabel.frame = NSRect(x: 150, y: 110, width: width - 262, height: 16)
-        customPathLabel.stringValue = "（未选择）"
-        content.addSubview(customPathLabel)
+        customPathLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        customPathLabel.stringValue = L("（未选择）")
 
-        let browse = FocusableButton(title: "浏览…", target: self, action: #selector(browseClicked))
+        let browse = FocusableButton(title: L("浏览…"), target: self, action: #selector(browseClicked))
         browse.bezelStyle = .rounded
         browse.controlSize = .small
         browse.font = NSFont.systemFont(ofSize: 12)
-        browse.toolTip = "选择解压目标文件夹"
-        browse.frame = NSRect(x: width - 102, y: 103, width: 80, height: 24)
-        content.addSubview(browse)
+        browse.toolTip = L("选择解压目标文件夹")
+        browse.setContentHuggingPriority(.required, for: .horizontal)
 
-        let overwriteLabel = NSTextField(labelWithString: "如果文件已存在：")
+        func row(_ views: [NSView]) -> NSStackView {
+            let stack = NSStackView(views: views)
+            stack.orientation = .horizontal
+            stack.alignment = .centerY
+            stack.spacing = 8
+            return stack
+        }
+        let currentRow = row([currentRadio, currentPath])
+        let separateRow = row([separateRadio, separatePath])
+        let customRow = row([customRadio, customPathLabel, browse])
+
+        let overwriteLabel = NSTextField(labelWithString: L("如果文件已存在："))
         overwriteLabel.font = NSFont.systemFont(ofSize: 13)
-        overwriteLabel.frame = NSRect(x: 24, y: 150, width: 130, height: 18)
-        content.addSubview(overwriteLabel)
-
         overwritePopup.addItems(withTitles: OverwriteMode.allCases.map(\.title))
         overwritePopup.font = NSFont.systemFont(ofSize: 12)
-        overwritePopup.frame = NSRect(x: 150, y: 144, width: 220, height: 26)
-        content.addSubview(overwritePopup)
+        overwritePopup.selectItem(at: 0)
+        let overwriteRow = row([overwriteLabel, overwritePopup])
+        overwriteRow.spacing = 14
 
         deleteCheckbox.font = NSFont.systemFont(ofSize: 13)
         deleteCheckbox.state = settings.deleteArchiveAfterExtract ? .on : .off
-        deleteCheckbox.frame = NSRect(x: 24, y: 186, width: 320, height: 20)
-        content.addSubview(deleteCheckbox)
-
         openCheckbox.font = NSFont.systemFont(ofSize: 13)
         openCheckbox.state = settings.openFolderAfterExtract ? .on : .off
-        openCheckbox.frame = NSRect(x: 24, y: 212, width: 320, height: 20)
-        content.addSubview(openCheckbox)
+        let checkboxStack = NSStackView(views: [deleteCheckbox, openCheckbox])
+        checkboxStack.orientation = .vertical
+        checkboxStack.alignment = .leading
+        checkboxStack.spacing = 6
 
-        let buttons = SheetBuilder.addActionButtons(to: content, width: width, y: height - 44, okTitle: "解压",
-                                                    target: self, cancelAction: #selector(cancelClicked), okAction: #selector(okClicked))
+        let form = NSStackView(views: [header, currentRow, separateRow, customRow, overwriteRow, checkboxStack])
+        form.orientation = .vertical
+        form.alignment = .leading
+        form.spacing = 9
+        form.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(form)
+        for rowStack in [currentRow, separateRow, customRow] {
+            rowStack.widthAnchor.constraint(equalTo: form.widthAnchor).isActive = true
+        }
+
+        let buttons = SheetBuilder.addAutoLayoutActionButtons(to: content, okTitle: L("解压"),
+                                                              target: self, cancelAction: #selector(cancelClicked),
+                                                              okAction: #selector(okClicked))
+        NSLayoutConstraint.activate([
+            form.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
+            form.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            form.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            form.bottomAnchor.constraint(lessThanOrEqualTo: buttons.ok.topAnchor, constant: -14),
+        ])
 
         currentRadio.state = .on
         // 全部控件可 Tab 聚焦，顺序与界面从上到下一致；空格 / 方向键操作，回车解压，Esc 取消
@@ -135,11 +144,12 @@ final class ExtractSheetController: NSObject {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "选择"
-        panel.message = "请选择需要解压缩到的文件夹"
+        panel.prompt = L("选择")
+        panel.message = L("请选择需要解压缩到的文件夹")
         if panel.runModal() == .OK, let url = panel.url {
             customDir = url
             customPathLabel.stringValue = url.path
+            customPathLabel.toolTip = url.path
             customRadio.state = .on
         }
     }
@@ -156,7 +166,7 @@ final class ExtractSheetController: NSObject {
             dest = separateDir
         } else {
             guard let dir = customDir else {
-                Dialogs.alert("请选择文件夹", message: "请先点击「浏览…」选择解压目标文件夹。")
+                Dialogs.alert(L("请选择文件夹"), message: L("请先点击「浏览…」选择解压目标文件夹。"))
                 return
             }
             dest = dir

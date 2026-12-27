@@ -30,28 +30,29 @@ private final class PasswordBook {
 }
 
 /// 设置窗口：通用选项（含压缩排除规则） + 解压/压缩密码本 + 当前加密密码。
+@MainActor
 final class SettingsWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
     private let encryptPasswordField = NSSecureTextField()
     private let defaultStatusLabel = NSTextField(labelWithString: "")
-    private let setDefaultButton = FocusableButton(title: "设为默认解压工具", target: nil, action: nil)
+    private let setDefaultButton = FocusableButton(title: L("设为默认解压工具"), target: nil, action: nil)
     private lazy var excludeEditor = ExcludeRulesEditorView(patterns: [], width: 592, height: 136)
 
     private let toggles: [ToggleSetting] = [
-        ToggleSetting(key: "openFolderAfterExtract", title: "解压完成后打开文件夹", keyPath: \.openFolderAfterExtract),
-        ToggleSetting(key: "deleteArchiveAfterExtract", title: "解压完成后删除原压缩包", keyPath: \.deleteArchiveAfterExtract),
-        ToggleSetting(key: "openFolderAfterCompress", title: "压缩完成后打开文件夹", keyPath: \.openFolderAfterCompress),
+        ToggleSetting(key: "openFolderAfterExtract", title: L("解压完成后打开文件夹"), keyPath: \.openFolderAfterExtract),
+        ToggleSetting(key: "deleteArchiveAfterExtract", title: L("解压完成后删除原压缩包"), keyPath: \.deleteArchiveAfterExtract),
+        ToggleSetting(key: "openFolderAfterCompress", title: L("压缩完成后打开文件夹"), keyPath: \.openFolderAfterCompress),
         ToggleSetting(key: "addDateToArchiveName", title: "压缩时在包名后添加当前日期", keyPath: \.addDateToArchiveName),
         ToggleSetting(key: "autoTryPasswords", title: "打开加密压缩包时，自动尝试密码本里的密码", keyPath: \.autoTryPasswords),
         ToggleSetting(key: "autoSavePasswords", title: "自动保存输入正确的密码", keyPath: \.autoSavePasswords),
-        ToggleSetting(key: "excludeJunkWhenCompressing", title: "压缩时排除忽略文件", keyPath: \.excludeJunkWhenCompressing),
+        ToggleSetting(key: "excludeJunkWhenCompressing", title: L("压缩时排除忽略文件"), keyPath: \.excludeJunkWhenCompressing),
     ]
 
     private let books: [PasswordBook] = [
-        PasswordBook(title: "解压密码本", tableTag: 0,
+        PasswordBook(title: L("解压密码本"), tableTag: 0,
                      read: { SettingsStore.shared.settings.decompressPasswords },
                      remember: { SettingsStore.shared.rememberDecompressPassword($0) },
                      remove: { pw in SettingsStore.shared.update { $0.decompressPasswords.removeAll { $0 == pw } } }),
-        PasswordBook(title: "压缩密码本", tableTag: 1,
+        PasswordBook(title: L("压缩密码本"), tableTag: 1,
                      read: { SettingsStore.shared.settings.compressPasswords },
                      remember: { SettingsStore.shared.rememberCompressPassword($0) },
                      remove: { pw in SettingsStore.shared.update { $0.compressPasswords.removeAll { $0 == pw } } }),
@@ -70,7 +71,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         reloadFromSettings()
         // 外部（压缩对话框等）修改设置时同步界面，避免设置窗口显示陈旧状态
         settingsObserver = NotificationCenter.default.addObserver(forName: SettingsStore.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.syncExternalChanges()
+            MainActor.assumeIsolated { self?.syncExternalChanges() }
         }
     }
 
@@ -118,7 +119,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         let content = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         window?.contentView = content
 
-        let generalTitle = NSTextField(labelWithString: "通用")
+        let generalTitle = NSTextField(labelWithString: L("通用"))
         generalTitle.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
         generalTitle.frame = NSRect(x: 20, y: 16, width: 200, height: 18)
         content.addSubview(generalTitle)
@@ -158,7 +159,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             keyLoop.append(excludeEditor.textView)
             y += 144
 
-            let excludeReset = FocusableButton(title: "恢复默认", target: self, action: #selector(resetExcludePatterns))
+            let excludeReset = FocusableButton(title: L("恢复默认"), target: self, action: #selector(resetExcludePatterns))
             excludeReset.bezelStyle = .rounded
             excludeReset.controlSize = .small
             excludeReset.font = NSFont.systemFont(ofSize: 12)
@@ -166,7 +167,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             excludeReset.frame = NSRect(x: 44, y: y, width: 84, height: 24)
             content.addSubview(excludeReset)
             keyLoop.append(excludeReset)
-            let excludeSaveHint = NSTextField(labelWithString: "修改会自动保存")
+            let excludeSaveHint = NSTextField(labelWithString: L("修改会自动保存"))
             excludeSaveHint.font = NSFont.systemFont(ofSize: 11)
             excludeSaveHint.textColor = .secondaryLabelColor
             excludeSaveHint.frame = NSRect(x: 138, y: y + 4, width: 200, height: 16)
@@ -194,7 +195,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         content.addSubview(threadsStepper)
         keyLoop.append(threadsField)
         keyLoop.append(threadsStepper)
-        let threadsHint = NSTextField(labelWithString: "0 = 自动（使用全部核心）")
+        let threadsHint = NSTextField(labelWithString: L("0 = 自动（使用全部核心）"))
         threadsHint.font = NSFont.systemFont(ofSize: 11)
         threadsHint.textColor = .secondaryLabelColor
         threadsHint.frame = NSRect(x: 294, y: y + 4, width: 220, height: 16)
@@ -210,7 +211,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         setDefaultButton.toolTip = "将全部内置压缩格式设为默认打开方式（\(Shortcuts.settingsSetDefault.display)）"
         setDefaultButton.frame = NSRect(x: 24, y: y, width: 150, height: 26)
         content.addSubview(setDefaultButton)
-        let fileTypesButton = FocusableButton(title: "文件类型关联…", target: self, action: #selector(showFileTypesClicked))
+        let fileTypesButton = FocusableButton(title: L("文件类型关联…"), target: self, action: #selector(showFileTypesClicked))
         fileTypesButton.bezelStyle = .rounded
         fileTypesButton.font = NSFont.systemFont(ofSize: 12)
         fileTypesButton.keyEquivalent = Shortcuts.settingsFileTypes.key
@@ -232,7 +233,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         content.addSubview(sep1)
         y += 12
 
-        let bookTitle = NSTextField(labelWithString: "密码本")
+        let bookTitle = NSTextField(labelWithString: L("密码本"))
         bookTitle.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
         bookTitle.frame = NSRect(x: 20, y: y, width: 200, height: 18)
         content.addSubview(bookTitle)
@@ -267,7 +268,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             let field = book.field
             field.font = NSFont.systemFont(ofSize: 13)
             field.bezelStyle = .roundedBezel
-            field.placeholderString = "输入新密码"
+            field.placeholderString = L("输入新密码")
             field.frame = NSRect(x: x, y: y + 160, width: 180, height: 24)
             field.tag = book.tableTag
             field.target = self
@@ -276,7 +277,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             content.addSubview(field)
             keyLoop.append(field)
 
-            let add = FocusableButton(title: "添加", target: self, action: #selector(addPassword(_:)))
+            let add = FocusableButton(title: L("添加"), target: self, action: #selector(addPassword(_:)))
             add.bezelStyle = .rounded
             add.controlSize = .small
             add.font = NSFont.systemFont(ofSize: 12)
@@ -286,7 +287,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             content.addSubview(add)
             keyLoop.append(add)
 
-            let del = FocusableButton(title: "删除", target: self, action: #selector(deletePassword(_:)))
+            let del = FocusableButton(title: L("删除"), target: self, action: #selector(deletePassword(_:)))
             del.bezelStyle = .rounded
             del.controlSize = .small
             del.font = NSFont.systemFont(ofSize: 12)
@@ -307,13 +308,13 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         content.addSubview(sep2)
         y += 14
 
-        let encTitle = NSTextField(labelWithString: "当前加密密码")
+        let encTitle = NSTextField(labelWithString: L("当前加密密码"))
         encTitle.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
         encTitle.frame = NSRect(x: 20, y: y, width: 200, height: 18)
         content.addSubview(encTitle)
         y += 28
 
-        let encLabel = NSTextField(labelWithString: "密码：")
+        let encLabel = NSTextField(labelWithString: L("密码："))
         encLabel.font = NSFont.systemFont(ofSize: 13)
         encLabel.frame = NSRect(x: 24, y: y + 3, width: 50, height: 18)
         content.addSubview(encLabel)
@@ -331,7 +332,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         encHint.frame = NSRect(x: 326, y: y + 4, width: 240, height: 16)
         content.addSubview(encHint)
 
-        let done = FocusableButton(title: "完成", target: self, action: #selector(doneClicked))
+        let done = FocusableButton(title: L("完成"), target: self, action: #selector(doneClicked))
         done.bezelStyle = .rounded
         // 设置窗口里回车用于提交输入框（密码本添加 / 线程数 / 当前密码），完成改为 Esc 或 ⌘W
         done.keyEquivalent = "\u{1b}"

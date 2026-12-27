@@ -3,6 +3,7 @@ import CoreServices
 import UniformTypeIdentifiers
 
 /// 「文件类型关联」窗口：勾选/添加后缀并应用到系统默认打开方式。
+@MainActor
 final class FileTypeWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
     private struct Row {
         var ext: String
@@ -16,7 +17,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
     private let tableView = KeyTableView()
     private let addField = NSTextField()
     private let statusLabel = NSTextField(labelWithString: "")
-    private let applyButton = FocusableButton(title: "应用关联", target: nil, action: nil)
+    private let applyButton = FocusableButton(title: L("应用关联"), target: nil, action: nil)
     private let deleteButton = FocusableButton(title: "删除自定义", target: nil, action: nil)
     private var actionButtons: [NSButton] = []
     private var rows: [Row] = []
@@ -30,7 +31,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         let height: CGFloat = 560
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
                            styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        win.title = "文件类型关联"
+        win.title = L("文件类型关联")
         win.center()
         win.isReleasedWhenClosed = false
         super.init(window: win)
@@ -99,7 +100,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         let content = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         window?.contentView = content
 
-        let title = NSTextField(labelWithString: "文件类型关联")
+        let title = NSTextField(labelWithString: L("文件类型关联"))
         title.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
         title.frame = NSRect(x: 20, y: 16, width: 300, height: 20)
         content.addSubview(title)
@@ -119,7 +120,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         scroll.borderType = .bezelBorder
         tableView.frame = NSRect(x: 0, y: 0, width: tableWidth, height: 310)
         let columns: [(id: String, title: String, width: CGFloat)] = [
-            ("check", "关联", 44), ("ext", "后缀", 76), ("title", "类型", 216), ("current", "当前默认打开方式", 220),
+            ("check", L("关联"), 44), ("ext", L("后缀"), 76), ("title", L("类型"), 216), ("current", L("当前默认打开方式"), 220),
         ]
         for c in columns {
             let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(c.id))
@@ -154,7 +155,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
             return b
         }
 
-        let selectAll = smallButton("全选", x: 20, width: 64, y: 388, action: #selector(selectAllClicked))
+        let selectAll = smallButton(L("全选"), x: 20, width: 64, y: 388, action: #selector(selectAllClicked))
         selectAll.keyEquivalent = Shortcuts.fileTypesSelectAll.key
         selectAll.keyEquivalentModifierMask = Shortcuts.fileTypesSelectAll.modifiers
         selectAll.toolTip = "全选（\(Shortcuts.fileTypesSelectAll.display)）"
@@ -198,7 +199,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         addField.toolTip = "输入单一后缀后按回车添加（↩）"
         content.addSubview(addField)
         keyLoop.append(addField)
-        let addButton = smallButton("添加", x: 296, width: 56, y: 424, action: #selector(addCustomClicked))
+        let addButton = smallButton(L("添加"), x: 296, width: 56, y: 424, action: #selector(addCustomClicked))
         addButton.toolTip = "添加自定义后缀（↩）"
         actionButtons.append(addButton)
         let addHint = NSTextField(labelWithString: "单一后缀，无需点号（不支持 tar.gz）")
@@ -230,7 +231,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         content.addSubview(applyButton)
         keyLoop.append(applyButton)
 
-        let done = FocusableButton(title: "完成", target: self, action: #selector(doneClicked))
+        let done = FocusableButton(title: L("完成"), target: self, action: #selector(doneClicked))
         done.bezelStyle = .rounded
         done.keyEquivalent = "\u{1b}"
         done.toolTip = "完成并关闭（Esc）"
@@ -318,7 +319,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         } else {
             message = "将从本应用的压缩包类型列表和识别范围中移除「.\(ext)」，是否继续？"
         }
-        guard Dialogs.confirm("删除自定义后缀？", message: message, okTitle: "删除", destructive: true) else { return }
+        guard Dialogs.confirm("删除自定义后缀？", message: message, okTitle: L("删除"), destructive: true) else { return }
         rows.remove(at: row)
         dirty = true
         tableView.reloadData()

@@ -10,8 +10,8 @@
 
 ### 主窗口（归档浏览器）
 
-- **标题栏 + 工具栏**：居中显示压缩包名；五个大图标按钮 **添加 / 提取 / 全部解压 / 删除 / 清理**（清理 = 删除 `__MACOSX`、`.DS_Store`、`._*` 等系统隐藏条目）
-- **文件列表**：`名称 / 大小 / 修改日期 / 种类` 四列，可点击表头排序，文件夹以树形展开，支持多选与右键菜单（提取、预览、删除、重命名、在访达中显示）；键盘方向键移动选择、←/→ 折叠展开、空格/⌘Y 预览、↩ 展开目录或预览、Delete 删除、⌘A 全选
+- **标题栏 + 工具栏**：居中显示压缩包名；五个大图标按钮 **添加 / 解压 / 全部解压 / 删除 / 清理**（清理 = 删除 `__MACOSX`、`.DS_Store`、`._*` 等系统隐藏条目）
+- **文件列表**：`名称 / 大小 / 修改日期 / 种类` 四列，可点击表头排序，文件夹以树形展开，支持多选与右键菜单（解压、预览、删除、重命名、在访达中显示）；键盘方向键移动选择、←/→ 折叠展开、空格/⌘Y 预览、↩ 展开目录或预览、Delete 删除、⌘A 全选
 - **过滤器**：全部 / 文件夹 / 图片 / 文档 / 音视频 / 压缩包 / 其他（快捷键 ⌃⌘1 … ⌃⌘7）
 - **视图切换**：列表视图 / 网格视图（⌘1 / ⌘2）；网格视图支持方向键移动、Home / End、Page Up / Page Down
 - **预览面板**：选中文件即时预览——图片（PNG/JPEG/GIF/BMP/WebP/TIFF/HEIC/ICO/SVG）、文本/源码/JSON/Markdown 等，其余显示文件信息；可点击眼睛按钮或拖动分隔条调整（显示/隐藏 ⌥⌘P）
@@ -21,7 +21,7 @@
 
 ### 解压
 
-- 提取所选 / 全部解压：目标可选 **当前文件夹 / 单独文件夹（以压缩包名命名）/ 自选文件夹**
+- 解压所选 / 全部解压：目标可选 **当前文件夹 / 单独文件夹（以压缩包名命名）/ 自选文件夹**
 - 覆盖策略：覆盖 / 跳过 / 自动重命名已存在文件
 - 可勾选「解压完成后删除原压缩包」「解压完成后打开文件夹」
 - 进度浮窗：`正在解压「…」` + 进度条 + 已处理/总量 + 预计剩余时间 + 取消按钮
@@ -108,7 +108,7 @@ make test                                                  # 推荐：构建 + �
 ZIP7_7ZZ_PATH=$PWD/Resources/bin/7zz ./build/bin/7ZipGUI-tests --selftest
 ```
 
-覆盖：zip/7z/tar.gz/tar.bz2/tar.xz 压缩与解压、单文件 `.xz` 列表名称派生、目录树与系统隐藏文件统计、单个条目提取、删除/清理/重命名、加密 7z（加密文件名）与加密 zip（AES-256）的列表/校验/解压/预览、加密 7z 带密码删除/重命名、以 `-` 开头的条目/源文件名防 7zz 开关解析、压缩目标与源路径冲突检查、进度解析（含文件名百分号）、排除忽略文件、自定义排除规则与多级目录递归排除（含 tar.gz）、旧版设置 JSON 兼容与旧版明文密码清理、分卷压缩、合成父目录解析，以及共享命名规则、预览类型判定、清理根路径、展示树过滤/排序、混合加密包按所选条目判断密码、Finder 回调协议编解码、文件类型目录/后缀规范化/非归档类型提醒/自定义后缀识别/关联配置 JSON 兼容，还有快捷键表与菜单快捷键唯一性/一致性、过滤器与排序子菜单、快捷键速查面板、可聚焦控件、Tab 焦点循环（跳过禁用/隐藏控件）、空格触发按钮、表格键盘回调、编辑器 Tab 离开、对话框/设置/文件类型窗口初始焦点与菜单验证等纯逻辑与 AppKit 控件行为；工程回归测试覆盖失败清理不误删、设置损坏备份与恢复、设置异步写盘/权限、URL 回调安全校验、plist 与格式目录/版本单一事实源校验，共 188 项检查。
+覆盖：zip/7z/tar.gz/tar.bz2/tar.xz 压缩与解压、单文件 `.xz` 列表名称派生、目录树与系统隐藏文件统计、单个条目解压、删除/清理/重命名、加密 7z（加密文件名）与加密 zip（AES-256）的列表/校验/解压/预览、加密 7z 带密码删除/重命名、以 `-` 开头的条目/源文件名防 7zz 开关解析、压缩目标与源路径冲突检查、进度解析（含文件名百分号）、排除忽略文件、自定义排除规则与多级目录递归排除（含 tar.gz）、旧版设置 JSON 兼容与旧版明文密码清理、分卷压缩、合成父目录解析，以及共享命名规则、预览类型判定、清理根路径、展示树过滤/排序、混合加密包按所选条目判断密码、Finder 回调协议编解码、文件类型目录/后缀规范化/非归档类型提醒/自定义后缀识别/关联配置 JSON 兼容，还有快捷键表与菜单快捷键唯一性/一致性、过滤器与排序子菜单、快捷键速查面板、可聚焦控件、Tab 焦点循环（跳过禁用/隐藏控件）、空格触发按钮、表格键盘回调、编辑器 Tab 离开、对话框/设置/文件类型窗口初始焦点与菜单验证等纯逻辑与 AppKit 控件行为；工程回归测试覆盖失败清理不误删、设置损坏备份与恢复、设置异步写盘/权限、URL 回调安全校验、ActionRouter 注入确认流程、Workflow 可注入密码分支（密码本命中/弹窗重试/取消）、ListParser 上限与跨 UTF-8 分块、流式 list 进度、OperationRunner 排队任务取消、plist 与格式目录/版本单一事实源校验、本地化资源存在性，共 209 项检查。
 
 界面离屏渲染（无需屏幕录制权限，用于目检 UI 或 CI 视觉冒烟）：
 
@@ -130,7 +130,7 @@ ZIP7_7ZZ_PATH=$PWD/Resources/bin/7zz ./build/bin/7ZipGUI-tests --snapshot --shor
 | 按钮 | 作用 |
 |---|---|
 | 添加 | 选择文件/文件夹追加到当前压缩包（7z / zip / tar） |
-| 提取 | 将列表中选中的条目解压到指定位置 |
+| 解压 | 将列表中选中的条目解压到指定位置 |
 | 全部解压 | 解压整个压缩包 |
 | 删除 | 从压缩包中删除所选条目（不可恢复，需确认） |
 | 清理 | 一键删除 `__MACOSX`、`.DS_Store`、`._*` 等系统隐藏条目 |
@@ -170,7 +170,7 @@ ZIP7_7ZZ_PATH=$PWD/Resources/bin/7zz ./build/bin/7ZipGUI-tests --snapshot --shor
 
 | 快捷键 | 功能 |
 |---|---|
-| ⌘E | 提取所选… |
+| ⌘E | 解压所选… |
 | ⇧⌘E | 全部解压… |
 | ⇧⌘A | 添加文件… |
 | Delete / ⌘⌫ | 删除所选条目（列表/网格中按 Delete；菜单显示 ⌘⌫） |
@@ -225,7 +225,9 @@ macos_7zip/
 │   │   ├── ArchiveNaming.swift    # 归档后缀规范顺序（单一事实源）、基名/唯一文件名、路径规范化
 │   │   ├── FileTypeCatalog.swift  # 文件类型关联目录：由 ArchiveNaming 顺序派生，后缀规范化、UTI 映射
 │   │   ├── FinderProtocol.swift   # Finder 扩展 ↔ 主应用回调动作名与路径编解码
-│   │   ├── Concurrency.swift      # runInBackground：后台执行 → 主线程回调
+│   │   ├── Concurrency.swift      # runInBackground / runInBackgroundResult：回调与 async 版后台执行
+│   │   ├── ListParser.swift       # 流式 -slt 解析（行/条目上限，跨 UTF-8 分块）
+│   │   ├── Localization.swift     # L() / L(格式, 参数…)：以中文原文为 key 的本地化与格式化
 │   │   ├── Formatting.swift       # 大小/日期/种类格式化、预览类型、忽略文件判定、图标缓存
 │   │   └── LabelCellFactory.swift # 表格文本单元格工厂（主应用与 Quick Look 共用）
 │   ├── App/                       # 主应用（AppKit）
@@ -261,7 +263,9 @@ macos_7zip/
 │   ├── EngineeringTests.swift     # 安全/持久化/单一事实源回归
 │   └── SnapshotTool.swift         # 离屏截图工具
 ├── Resources/
-│   ├── Info.plist                 # 主应用 Info.plist（含 ZIP7EngineVersion，版本单一事实源）
+│   ├── Info.plist                 # 主应用 Info.plist（含 ZIP7EngineVersion，版本单一事实源；zh-Hans/en 本地化声明）
+│   ├── zh-Hans.lproj/Localizable.strings # 中文为源语言（key 即原文）
+│   ├── en.lproj/Localizable.strings      # 英文翻译
 │   ├── AppIcon.icns / AppIcon.svg
 │   ├── bin/7zz                    # 官方 7-Zip（arm64，SHA-256 固定）
 │   ├── License-7zip.txt
@@ -272,6 +276,10 @@ macos_7zip/
 │   ├── install.sh / uninstall.sh  # 安装/卸载与扩展注册（与构建分离）
 │   └── package-release.sh         # Developer ID 签名 + 公证 + 打包
 ├── .github/workflows/ci.yml       # CI：lint / build / test / snapshots
+├── docs/
+│   ├── adr/                       # 0001 URL 回调安全 / 0002 密码存储与命令行可见性 / 0003 签名与分发
+│   ├── release-runbook.md         # 发布步骤（签名、公证、验证、回滚）
+│   └── upgrade-7zz.md             # 升级内置 7zz 的四处同步清单
 ├── CONTRIBUTING.md / CHANGELOG.md / LICENSE
 ├── resources-7zz.sha256           # 内置 7zz 哈希校验文件
 ├── build.sh / Makefile
@@ -297,7 +305,7 @@ macos_7zip/
 
 - **列表解析**：普通归档用 `7zz l -slt -sccUTF-8`，解析头部（格式/物理大小/固实）与每个条目的 `Path/Folder/Size/Packed Size/Modified/Attributes/Encrypted/Method/CRC`，并补出缺失的父目录节点（标记为合成目录，不计入统计）；单文件流式压缩（`.bz2`/`.xz`/`.zst` 等）7zz 不输出 `Path`，按外层文件名去掉最后一个扩展名派生条目名。`.tar.gz` / `.tgz` / `.tar.bz2` / `.tar.xz` / `.tar.zst` 等标准复合后缀的列表优先用进程内 `libarchive`（`LibArchiveLister`）直接读取，不再为列表解压整个 tar；只有解压/预览内部条目时才把内部 tar 流式解到临时缓存（按 mtime/size 失效、最多保留 3 个最近使用缓存、退出/启动时清理）。未使用标准后缀但内容为 tar 包裹的文件（如 `data.gz`）在列表识别后同样透明展开。
 - **进度解析**：`7zz -bsp1` 输出带退格符刷新的 `百分比% + 文件名` 或单独的 `0%`，`ProgressParser` 只识别这两种进度标记（忽略文件名/普通文本中的百分号），stdout/stderr 读取线程串行回调避免数据竞争；换算已处理字节/剩余时间。
-- **密码**：列表失败（`Headers Error` / `Enter password`）或条目带 `Encrypted = +` 时进入统一密码流程（`tryPasswordBookOrPrompt`）：先在后台逐个校验密码本候选，全部失败再弹窗循环校验（`promptValidPassword`），通过后按设置记住密码；错误密码映射为 `wrongPassword` / `passwordRequired`（不会误判为“已取消”）。混合加密 zip 只提取明文条目时无需密码。所有密码弹窗都不预填已保存密码。
+- **密码**：列表失败（`Headers Error` / `Enter password`）或条目带 `Encrypted = +` 时进入统一密码流程（`openArchiveResult` / `findPasswordOrPrompt` / `promptValidPassword`，async/await 结构）：先在后台逐个校验密码本候选，全部失败再弹窗循环校验，通过后按设置记住密码；错误密码映射为 `wrongPassword` / `passwordRequired`（不会误判为“已取消”）。混合加密 zip 只解压明文条目时无需密码。所有密码弹窗都不预填已保存密码。
 - **退出码与取消**：`RunOutcome` 同时记录退出码与终止原因；密码问题先于取消判定（无密码时 7zz 可能以 255 退出），信号终止（如取消时 `terminate()`）统一映射为 `.cancelled`。异常 7zz 输出流式并发读取，避免 stderr 管道写满导致死锁。
 - **共享规则**：归档后缀表、基名/唯一文件名、路径规范化集中在 `ArchiveNaming`；Finder 动作名与路径编码集中在 `FinderProtocol`；错误类型在 `SevenZipError`，使快速查看扩展无需编入 7zz 子进程封装。展示树过滤/排序（`ArchiveTreeBuilder`）与清理根路径（`ArchiveInfo.junkRootPaths`）为纯逻辑，由 `--selftest` 覆盖。
 - **键盘操作**：快捷键定义集中在 `Shortcuts.swift`（主菜单、按钮提示、快捷键速查共用；`--selftest` 检查无冲突且与菜单一致）。`FocusableControls.swift` 提供 `FocusableButton / FocusablePopUpButton / FocusableSlider / FocusableStepper`（重写 `acceptsFirstResponder` / `canBecomeKeyView`，不依赖系统「全键盘控制」设置；空格触发按钮；绘制统一焦点环）、`KeyLoop.connect`（手动串 Tab 循环）、`KeyTableView`（空格/回车/删除/⌘A 回调）与 `TabNavigatingTextView`（Tab 离开多行编辑器）。主窗口专属菜单动作只在 key window 是主窗口且未弹 sheet 时生效，避免在设置/对话框的文本框中误触主窗口操作；进度面板的取消由「取消当前操作」⌘. 与本地事件监视器的 Esc 共同触发。
@@ -305,6 +313,9 @@ macos_7zip/
 - **修改压缩包**：删除 / 清理 / 重命名通过 `7zz d` / `rn` 完成（仅 7z / zip / tar 等支持修改的格式；tar.gz 等会给出提示）；加密 7z 会带 `-p` 密码；所有条目/源文件名参数前统一加 `--`，防止以 `-` 开头的名称被 7zz 当作开关。
 - **扩展通信与 URL 回调安全**：Finder 扩展只负责构建菜单，点击后用 `NSWorkspace.open` 打开 `sevenzip://action/<name>?paths=<base64url JSON>`（scheme 必须以字母开头，不能是 `7zipgui`）；主应用启动时通过 `LSSetDefaultHandlerForURLScheme` 注册处理者。`ActionRouter` 只接受已存在的绝对路径、标准化并去重；来自 URL 的所有写操作都要用户确认；快捷解压统一使用 `.rename` 覆盖策略，绝不静默覆盖已有文件。
 - **单一事实源**：内置压缩包后缀顺序集中在 `ArchiveNaming.archiveExtensionOrder`，`FileTypeCatalog.builtin`、归档判定、过滤器与 `Formatting` 种类文本均由此派生；`Resources/Info.plist` 的 `CFBundleShortVersionString` 与 `ZIP7EngineVersion` 由 `build.sh` 生成 `BuildInfo.swift`；自测校验主 Info.plist 文档类型后缀集合与 `FileTypeCatalog` 一致、三个 plist 版本号一致。
+- **并发模型**：`AppKit` 控制器、`Workflow`、`OperationRunner`、`SettingsStore` 等主 Actor 隔离；构建启用 `-strict-concurrency=targeted`。`SevenZip` 显式声明 `@unchecked Sendable`（可变 wrapped tar 缓存由 `cacheLock` 保护），`AppSettings`/`ArchiveInfo`/`ProgressUpdate` 等跨边界类型标注 `Sendable`。进度更新经锁节流后 `Task { @MainActor }` 回到面板；`OperationRunner` 串行调度 active/pending，取消当前操作时终止当前 7zz 并丢弃排队任务（避免取消后链式重启）。
+- **大归档保护**：列表输出按行流式解析（`ListParser`），不再把完整 `-slt` 文本与中间字典同时驻留内存；单行上限 1MB、条目上限 300,000（含 Quick Look 路径），超限给出明确错误；`list(onProgress:)` 约每 100ms 报告已解析条目数，打开窗口时在标题栏显示「正在打开…（N 个条目）」。
+- **密码与 URL 回调可测试性**：`Workflow.Dependencies` 可注入列表/校验/密码本/弹窗/记住密码，`ActionRouter.Dependencies` 可注入确认/提示/分发；测试覆盖外部确认拒绝/通过、内部不确认、只读不确认、无效路径拒绝，以及密码本命中、弹窗重试、取消记住密码等分支。
 - **测试与发布分离**：自测和离屏截图工具在 `Tests/` 中独立编译为 `build/bin/7ZipGUI-tests`，正式 App 的 `main.swift` 只启动 GUI；`ZIP7_7ZZ_PATH` 环境变量覆盖仅测试/调试构建有效，正式构建只信任 App 内置 `7zz`。
 - **快速查看**：Quick Look 扩展运行在沙盒中，沙盒禁止其执行内嵌的 `7zz`（`access(X_OK)` / `Process` 启动均被拒绝，返回 EPERM），因此扩展链接 macOS 自带的 `libarchive`（`/usr/lib/libarchive.2.dylib`），在进程内直接解析原压缩包并复用同一套目录树/统计逻辑（`assembleArchiveInfo`）。支持 zip、7z、rar、tar、tar.gz/bz2/xz/zst 及单文件 gz/bz2/xz/zst 等；加密文件头的 7z 会提示需在主应用中输入密码。`archive_entry_pathname_utf8` 通过 `dlsym` 运行时查找，旧系统缺失时回退到 `archive_entry_pathname`。
 - **设置存储**：`~/Library/Application Support/7ZipGUI/settings.json`（权限 0600，带 `schemaVersion`），包含通用选项、压缩排除规则、解压/压缩密码本与当前加密密码（密码本在界面中以掩码显示；`lastCompressionOptions` 不再保存密码，旧版设置加载时会自动清除）。修改后内存立即生效、写盘防抖 250ms 异步执行（退出前同步 `flush`），写盘失败会提示用户；JSON 损坏时先备份为 `settings.corrupt-<时间>.json` 再使用默认设置并在启动后提示。
@@ -316,12 +327,13 @@ macos_7zip/
 - Finder 扩展与快速查看扩展使用 **ad-hoc 签名**，本机自用无问题；如需对外分发，请使用 `scripts/package-release.sh`（Developer ID 签名 + notarytool 公证 + staple + zip），App Store 上架则需改为沙盒主应用并补充相应 entitlements。
 - 密码通过 `7zz -p<密码>` 命令行参数传递，本机其他进程/用户可通过 `ps` 看到（7zz CLI 的固有限制）；密码本与当前加密密码保存在权限 0600 的 `settings.json` 中（未使用 Keychain：ad-hoc 签名下 Keychain ACL 不稳定），仅适合本机自用；密码本列表以掩码显示。
 - RAR 仅支持解压（7-Zip 本身不支持压缩 RAR）；`.tar.gz` 等只读，不支持向其中添加/删除条目。
-- 压缩包内名称含通配符字符（`*`、`?`）时，单条目提取可能按 7zz 通配符规则匹配。
+- 压缩包内名称含通配符字符（`*`、`?`）时，单条目解压可能按 7zz 通配符规则匹配。
 - 仅支持官方 7-Zip 支持的格式；不支持 APFS 加密、DMG 写操作等。
 - 文件类型关联通过 LaunchServices（`NSWorkspace.setDefaultApplication`）设置：取消勾选时若 macOS 拒绝改回系统自带应用（如归档实用工具、磁盘工具）或该类型没有其他候选应用（例如新关联的自定义动态 UTI 只有本应用一个候选），会保留勾选并在状态栏提示，可在访达「显示简介 → 打开方式」中手动更改；已添加的自定义后缀可直接删除（从本应用类型列表和识别范围移除，系统默认打开方式仍需手动更改）。Finder 右键「解压」菜单仍只识别内置压缩包类型，自定义后缀可通过双击、拖入主窗口或「用 7-Zip GUI 打开」访问。
 - 密码本与当前加密密码保存在权限 0600 的 `settings.json` 中（未使用 Keychain：ad-hoc 签名下 Keychain ACL 不稳定），仅适合本机自用；密码本列表已改为掩码显示。
 - 来自 URL scheme 的写操作需要用户确认（安全策略），因此 Finder 右键执行首次会多一次确认步骤；`--snapshot` / `--selftest` 仅存在于测试二进制 `build/bin/7ZipGUI-tests`，正式 App 不提供这两个参数。
-- 界面文案目前仍为中文硬编码，尚未接入 `NSLocalizedString` / `Localizable.strings`；多数表单窗口仍使用手算 frame 布局（尚未统一迁移 Auto Layout）。
+- 本地化：已接入 `L()`（中文原文为 key）+ `zh-Hans`/`en` `Localizable.strings`，并覆盖主菜单、工具栏、过滤器、解压对话框、格式目录、错误信息与部分设置/文件类型界面；剩余动态提示与设置/压缩/文件类型窗口的部分文案仍为中文，按窗口持续迁移。
+- 布局：解压对话框已迁移 NSStackView + Auto Layout；压缩对话框、设置窗口与文件类型窗口仍使用手算 frame 布局（尚未统一迁移）。
 
 ## 许可与致谢
 

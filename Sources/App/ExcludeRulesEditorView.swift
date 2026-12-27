@@ -47,10 +47,11 @@ final class ExcludeRulesEditorView: NSView, NSTextViewDelegate {
 }
 
 /// 「自定义排除规则」弹窗的多行编辑器容器（负责「恢复默认」按钮）。
+@MainActor
 final class ExcludeRulesPromptHelper: NSObject {
     let view = FlippedView()
     let editor: ExcludeRulesEditorView
-    private let resetButton = FocusableButton(title: "恢复默认", target: nil, action: nil)
+    private let resetButton = FocusableButton(title: L("恢复默认"), target: nil, action: nil)
 
     init(patterns: [String]) {
         editor = ExcludeRulesEditorView(patterns: patterns, width: 380, height: 126)

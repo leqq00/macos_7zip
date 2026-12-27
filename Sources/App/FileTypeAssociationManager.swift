@@ -3,6 +3,7 @@ import CoreServices
 import UniformTypeIdentifiers
 
 /// 系统文件关联（LaunchServices）读写与批量应用。
+@MainActor
 enum FileTypeAssociationManager {
     static let bundleID = Bundle.main.bundleIdentifier ?? "com.zl.7zipgui"
     static var appURL: URL { Bundle.main.bundleURL }

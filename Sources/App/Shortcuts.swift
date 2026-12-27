@@ -107,40 +107,40 @@ enum Shortcuts {
     /// 主菜单所有快捷键（含动态的过滤与最近打开），用于唯一性检查。
     static var menuCombos: [(title: String, combo: KeyCombo)] {
         var list: [(String, KeyCombo)] = [
-            ("打开压缩包…", openArchive),
-            ("压缩文件或文件夹…", newArchive),
-            ("关闭窗口", closeWindow),
-            ("设置…", settings),
-            ("隐藏 7-Zip GUI", hideApp),
-            ("隐藏其他", hideOthers),
-            ("退出 7-Zip GUI", quit),
-            ("快捷键速查…", shortcutHelp),
-            ("撤销", undo),
-            ("重做", redo),
-            ("剪切", cut),
-            ("拷贝", copy),
-            ("粘贴", paste),
-            ("全选", selectAll),
-            ("显示/隐藏预览", togglePreview),
-            ("列表视图", listView),
-            ("网格视图", gridView),
-            ("刷新", refresh),
-            ("按名称排序", sortByName),
-            ("按大小排序", sortBySize),
-            ("按修改日期排序", sortByDate),
-            ("按种类排序", sortByKind),
-            ("切换排序方向", toggleSortDirection),
-            ("预览所选文件", preview),
-            ("提取…", extract),
-            ("全部解压…", extractAll),
-            ("添加文件…", addFiles),
-            ("删除", delete),
-            ("清理", clean),
-            ("重命名…", rename),
-            ("在访达中显示压缩包", reveal),
-            ("取消当前操作", cancelOperation),
+            (L("打开压缩包…"), openArchive),
+            (L("压缩文件或文件夹…"), newArchive),
+            (L("关闭窗口"), closeWindow),
+            (L("设置…"), settings),
+            (L("隐藏 7-Zip GUI"), hideApp),
+            (L("隐藏其他"), hideOthers),
+            (L("退出 7-Zip GUI"), quit),
+            (L("快捷键速查…"), shortcutHelp),
+            (L("撤销"), undo),
+            (L("重做"), redo),
+            (L("剪切"), cut),
+            (L("拷贝"), copy),
+            (L("粘贴"), paste),
+            (L("全选"), selectAll),
+            (L("显示/隐藏预览"), togglePreview),
+            (L("列表视图"), listView),
+            (L("网格视图"), gridView),
+            (L("刷新"), refresh),
+            (L("按名称排序"), sortByName),
+            (L("按大小排序"), sortBySize),
+            (L("按修改日期排序"), sortByDate),
+            (L("按种类排序"), sortByKind),
+            (L("切换排序方向"), toggleSortDirection),
+            (L("预览所选文件"), preview),
+            (L("解压所选…"), extract),
+            (L("全部解压…"), extractAll),
+            (L("添加文件…"), addFiles),
+            (L("删除"), delete),
+            (L("清理"), clean),
+            (L("重命名…"), rename),
+            (L("在访达中显示压缩包"), reveal),
+            (L("取消当前操作"), cancelOperation),
             ("清除最近菜单", clearRecent),
-            ("最小化", minimize),
+            (L("最小化"), minimize),
         ]
         for (i, f) in ArchiveFilter.allCases.enumerated() {
             list.append(("过滤器：\(f.title)", filter(i)))
@@ -177,6 +177,7 @@ enum Shortcuts {
 }
 
 /// 可被 Tab 聚焦并用方向键 / PageUp / PageDown / Home / End 滚动的滚动视图（快捷键速查面板用）。
+@MainActor
 final class HelpScrollView: NSScrollView {
     override var acceptsFirstResponder: Bool { true }
     override var canBecomeKeyView: Bool { true }
@@ -233,46 +234,47 @@ struct ShortcutHelpSection {
     let rows: [(action: String, keys: String)]
 }
 
+@MainActor
 enum ShortcutHelp {
     static let sections: [ShortcutHelpSection] = [
         ShortcutHelpSection(title: "文件与通用", rows: [
-            ("打开压缩包…", Shortcuts.openArchive.display),
-            ("压缩文件或文件夹…", Shortcuts.newArchive.display),
-            ("设置…", Shortcuts.settings.display),
-            ("关闭窗口", Shortcuts.closeWindow.display),
-            ("快捷键速查…", Shortcuts.shortcutHelp.display),
-            ("退出 7-Zip GUI", Shortcuts.quit.display),
+            (L("打开压缩包…"), Shortcuts.openArchive.display),
+            (L("压缩文件或文件夹…"), Shortcuts.newArchive.display),
+            (L("设置…"), Shortcuts.settings.display),
+            (L("关闭窗口"), Shortcuts.closeWindow.display),
+            (L("快捷键速查…"), Shortcuts.shortcutHelp.display),
+            (L("退出 7-Zip GUI"), Shortcuts.quit.display),
         ]),
         ShortcutHelpSection(title: "浏览与显示", rows: [
-            ("列表视图", Shortcuts.listView.display),
-            ("网格视图", Shortcuts.gridView.display),
+            (L("列表视图"), Shortcuts.listView.display),
+            (L("网格视图"), Shortcuts.gridView.display),
             ("显示 / 隐藏预览", Shortcuts.togglePreview.display),
-            ("预览所选文件", "\(Shortcuts.preview.display) 或 空格"),
-            ("刷新", Shortcuts.refresh.display),
-            ("按名称排序", Shortcuts.sortByName.display),
-            ("按大小排序", Shortcuts.sortBySize.display),
-            ("按修改日期排序", Shortcuts.sortByDate.display),
-            ("按种类排序", Shortcuts.sortByKind.display),
+            (L("预览所选文件"), "\(Shortcuts.preview.display) 或 空格"),
+            (L("刷新"), Shortcuts.refresh.display),
+            (L("按名称排序"), Shortcuts.sortByName.display),
+            (L("按大小排序"), Shortcuts.sortBySize.display),
+            (L("按修改日期排序"), Shortcuts.sortByDate.display),
+            (L("按种类排序"), Shortcuts.sortByKind.display),
             ("切换升序 / 降序", Shortcuts.toggleSortDirection.display),
         ]),
-        ShortcutHelpSection(title: "过滤器", rows: ArchiveFilter.allCases.enumerated().map {
+        ShortcutHelpSection(title: L("过滤器"), rows: ArchiveFilter.allCases.enumerated().map {
             ($0.element.title, Shortcuts.filter($0.offset).display)
         }),
-        ShortcutHelpSection(title: "操作", rows: [
-            ("提取所选文件…", Shortcuts.extract.display),
-            ("全部解压…", Shortcuts.extractAll.display),
-            ("添加文件…", Shortcuts.addFiles.display),
+        ShortcutHelpSection(title: L("操作"), rows: [
+            ("解压所选文件…", Shortcuts.extract.display),
+            (L("全部解压…"), Shortcuts.extractAll.display),
+            (L("添加文件…"), Shortcuts.addFiles.display),
             ("删除所选条目", "\(Shortcuts.delete.display) 或 Delete"),
             ("清理系统隐藏文件", Shortcuts.clean.display),
-            ("重命名…", Shortcuts.rename.display),
-            ("在访达中显示压缩包", Shortcuts.reveal.display),
-            ("取消当前操作", "\(Shortcuts.cancelOperation.display) 或 Esc"),
+            (L("重命名…"), Shortcuts.rename.display),
+            (L("在访达中显示压缩包"), Shortcuts.reveal.display),
+            (L("取消当前操作"), "\(Shortcuts.cancelOperation.display) 或 Esc"),
         ]),
         ShortcutHelpSection(title: "主窗口键盘操作", rows: [
             ("移动选择", "↑ ↓ ← →"),
             ("展开 / 折叠目录（列表）", "← → 或 ↩"),
             ("预览选中文件", "空格 或 ↩"),
-            ("全选", "⌘A"),
+            (L("全选"), "⌘A"),
             ("首项 / 末项", "Home / End"),
             ("翻页", "Page Up / Page Down"),
             ("打开最近第 1–9 项", "⌥⌘1 … ⌥⌘9"),
@@ -286,8 +288,8 @@ enum ShortcutHelp {
             ("调整选项 / 弹出菜单", "方向键"),
         ]),
         ShortcutHelpSection(title: "设置窗口", rows: [
-            ("设为默认解压工具", Shortcuts.settingsSetDefault.display),
-            ("文件类型关联…", Shortcuts.settingsFileTypes.display),
+            (L("设为默认解压工具"), Shortcuts.settingsSetDefault.display),
+            (L("文件类型关联…"), Shortcuts.settingsFileTypes.display),
             ("完成并关闭", "Esc 或 ⌘W"),
             ("密码本：添加输入框内容", "↩"),
             ("密码本：删除选中密码", "⌫ 或 ⌘⌫"),
@@ -298,7 +300,7 @@ enum ShortcutHelp {
             ("全选 / 全不选", "\(Shortcuts.fileTypesSelectAll.display) / \(Shortcuts.fileTypesSelectNone.display)"),
             ("全选内置", Shortcuts.fileTypesSelectBuiltin.display),
             ("删除自定义后缀", Shortcuts.fileTypesDeleteCustom.display),
-            ("应用关联", Shortcuts.fileTypesApply.display),
+            (L("应用关联"), Shortcuts.fileTypesApply.display),
             ("完成并关闭", "Esc"),
         ]),
     ]
@@ -362,8 +364,8 @@ enum ShortcutHelp {
         let alert = NSAlert()
         alert.messageText = "键盘快捷键"
         alert.informativeText = "所有操作都可以通过键盘完成；以下为常用快捷键。"
-        alert.addButton(withTitle: "好")
-        let close = alert.addButton(withTitle: "关闭")
+        alert.addButton(withTitle: L("好"))
+        let close = alert.addButton(withTitle: L("关闭"))
         close.keyEquivalent = "\u{1b}"
         let scroll = makeAccessoryView()
         alert.accessoryView = scroll

@@ -72,9 +72,9 @@ private let knownKinds: [String: String] = [
 
 /// 列表中「种类」列文本。压缩包类型说明统一取自 `FileTypeCatalog`。
 func kindString(forName name: String, isDirectory: Bool) -> String {
-    if isDirectory { return "文件夹" }
+    if isDirectory { return L("文件夹") }
     let ext = (name as NSString).pathExtension.lowercased()
-    if ext.isEmpty { return "文件" }
+    if ext.isEmpty { return L("文件") }
     if FileTypeCatalog.isBuiltin(ext) { return FileTypeCatalog.title(for: ext) }
     if let known = knownKinds[ext] { return known }
     if let type = UTType(filenameExtension: ext), let desc = type.localizedDescription {

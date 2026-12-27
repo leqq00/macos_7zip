@@ -14,7 +14,7 @@ extension SevenZip {
         if let password, !password.isEmpty { args.append("-p\(password)") }
         args.append(actualArchive.path)
         if let entries, !entries.isEmpty {
-            // "--" 之后的参数一律按文件名解析，避免归档条目以 "-" 开头时被 7zz 当成开关（如 -p 导致整包提取）
+            // "--" 之后的参数一律按文件名解析，避免归档条目以 "-" 开头时被 7zz 当成开关（如 -p 导致整包解压）
             args.append("--")
             args.append(contentsOf: entries)
         }

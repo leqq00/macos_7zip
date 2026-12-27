@@ -335,7 +335,7 @@ final class WelcomeView: NSView {
         subtitleLabel.alignment = .center
         addSubview(subtitleLabel)
 
-        openButton.title = "打开压缩包…"
+        openButton.title = L("打开压缩包…")
         openButton.bezelStyle = .rounded
         openButton.controlSize = .large
         openButton.font = NSFont.systemFont(ofSize: 13)
@@ -344,7 +344,7 @@ final class WelcomeView: NSView {
         openButton.toolTip = "打开压缩包（\(Shortcuts.openArchive.display)）"
         addSubview(openButton)
 
-        compressButton.title = "压缩文件或文件夹…"
+        compressButton.title = L("压缩文件或文件夹…")
         compressButton.bezelStyle = .rounded
         compressButton.controlSize = .large
         compressButton.font = NSFont.systemFont(ofSize: 13)

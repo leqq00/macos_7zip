@@ -1,12 +1,48 @@
 import AppKit
 
-/// 处理 Finder 扩展 / URL scheme（sevenzip://action/<name>?paths=<base64url>）触发的动作。
+/// 处理 Finder 扩展 / URL scheme（sevenzip://action/<name>?paths=<base64url>）触发的动作，主 Actor 隔离。
 ///
 /// 安全策略：URL scheme 可被网页或其他进程伪造调用，因此
 /// 1. 只接受绝对路径并标准化，过滤不存在的输入；
 /// 2. 所有写操作（解压/压缩/删除原包）在来自 URL 时都先由用户确认；
 /// 3. 解压冲突默认自动重命名，绝不静默覆盖已有文件。
+///
+/// 通过 `dependencies` 可注入确认框与动作分发，自动化测试无需真实弹窗或执行压缩。
+@MainActor
 enum ActionRouter {
+    struct Dependencies {
+        var confirm: @MainActor (_ title: String, _ message: String, _ okTitle: String, _ destructive: Bool) -> Bool
+        var alert: @MainActor (_ title: String, _ message: String) -> Void
+        var quickCompress: @MainActor (_ paths: [URL], _ format: ArchiveFormat, _ level: Int, _ encrypt: Bool, _ separate: Bool) -> Void
+        var customCompress: @MainActor (_ paths: [URL]) -> Void
+        var setPassword: @MainActor () -> Void
+        var open: @MainActor (_ paths: [URL]) -> Void
+        var extractArchives: @MainActor (_ urls: [URL], _ separate: Bool, _ deleteArchive: Bool) -> Void
+    }
+
+    static var dependencies = Dependencies(
+        confirm: { Dialogs.confirm($0, message: $1, okTitle: $2, destructive: $3) },
+        alert: { Dialogs.alert($0, message: $1) },
+        quickCompress: { Workflow.quickCompress(paths: $0, format: $1, level: $2, encrypt: $3, separate: $4) },
+        customCompress: { WindowManager.shared.showCompressDialog(sources: $0) },
+        setPassword: { setEncryptPasswordLive() },
+        open: { urls in for u in urls { WindowManager.shared.openArchive(at: u) } },
+        extractArchives: { extractArchivesLive($0, separate: $1, deleteArchive: $2) }
+    )
+
+    /// 恢复真实依赖（测试结束后调用）。
+    static func resetDependencies() {
+        dependencies = Dependencies(
+            confirm: { Dialogs.confirm($0, message: $1, okTitle: $2, destructive: $3) },
+            alert: { Dialogs.alert($0, message: $1) },
+            quickCompress: { Workflow.quickCompress(paths: $0, format: $1, level: $2, encrypt: $3, separate: $4) },
+            customCompress: { WindowManager.shared.showCompressDialog(sources: $0) },
+            setPassword: { setEncryptPasswordLive() },
+            open: { urls in for u in urls { WindowManager.shared.openArchive(at: u) } },
+            extractArchives: { extractArchivesLive($0, separate: $1, deleteArchive: $2) }
+        )
+    }
+
     static func handle(url: URL) {
         guard url.scheme?.lowercased() == FinderProtocol.scheme else { return }
         let parts = url.pathComponents.filter { $0 != "/" }
@@ -14,10 +50,8 @@ enum ActionRouter {
         let encoded = URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "paths" })?.value ?? ""
         let paths = FinderProtocol.decodePaths(encoded)
-        DispatchQueue.main.async {
-            NSApp.activate(ignoringOtherApps: true)
-            handle(action: action, paths: paths, viaURLScheme: true)
-        }
+        NSApp.activate(ignoringOtherApps: true)
+        handle(action: action, paths: paths, viaURLScheme: true)
     }
 
     static func handle(action: String, paths: [String], viaURLScheme: Bool = false) {
@@ -26,7 +60,7 @@ enum ActionRouter {
         let urls = sanitizedPaths(paths)
         guard !urls.isEmpty || act == .setPassword else {
             if viaURLScheme {
-                Dialogs.alert("请求无效", message: "没有可处理的文件（路径必须是已存在的绝对路径）。")
+                dependencies.alert("请求无效", "没有可处理的文件（路径必须是已存在的绝对路径）。")
             }
             return
         }
@@ -36,42 +70,42 @@ enum ActionRouter {
         }
         switch act {
         case .extractSeparate:
-            extractArchives(urls, separate: true, deleteArchive: false)
+            dependencies.extractArchives(urls, true, false)
         case .extractSeparateDelete:
-            extractArchives(urls, separate: true, deleteArchive: true)
+            dependencies.extractArchives(urls, true, true)
         case .extractHere:
-            extractArchives(urls, separate: false, deleteArchive: false)
+            dependencies.extractArchives(urls, false, false)
         case .extractHereDelete:
-            extractArchives(urls, separate: false, deleteArchive: true)
+            dependencies.extractArchives(urls, false, true)
 
-        case .quick7z: Workflow.quickCompress(paths: urls, format: .sevenZip, level: 1, encrypt: false, separate: false)
-        case .quickZip: Workflow.quickCompress(paths: urls, format: .zip, level: 1, encrypt: false, separate: false)
-        case .quick7zSeparate: Workflow.quickCompress(paths: urls, format: .sevenZip, level: 1, encrypt: false, separate: true)
-        case .quickZipSeparate: Workflow.quickCompress(paths: urls, format: .zip, level: 1, encrypt: false, separate: true)
+        case .quick7z: dependencies.quickCompress(urls, .sevenZip, 1, false, false)
+        case .quickZip: dependencies.quickCompress(urls, .zip, 1, false, false)
+        case .quick7zSeparate: dependencies.quickCompress(urls, .sevenZip, 1, false, true)
+        case .quickZipSeparate: dependencies.quickCompress(urls, .zip, 1, false, true)
 
-        case .compress7z: Workflow.quickCompress(paths: urls, format: .sevenZip, level: 5, encrypt: false, separate: false)
-        case .compressZip: Workflow.quickCompress(paths: urls, format: .zip, level: 5, encrypt: false, separate: false)
-        case .compress7zSeparate: Workflow.quickCompress(paths: urls, format: .sevenZip, level: 5, encrypt: false, separate: true)
-        case .compressZipSeparate: Workflow.quickCompress(paths: urls, format: .zip, level: 5, encrypt: false, separate: true)
+        case .compress7z: dependencies.quickCompress(urls, .sevenZip, 5, false, false)
+        case .compressZip: dependencies.quickCompress(urls, .zip, 5, false, false)
+        case .compress7zSeparate: dependencies.quickCompress(urls, .sevenZip, 5, false, true)
+        case .compressZipSeparate: dependencies.quickCompress(urls, .zip, 5, false, true)
 
-        case .encrypt7z: Workflow.quickCompress(paths: urls, format: .sevenZip, level: 5, encrypt: true, separate: false)
-        case .encryptZip: Workflow.quickCompress(paths: urls, format: .zip, level: 5, encrypt: true, separate: false)
-        case .encrypt7zSeparate: Workflow.quickCompress(paths: urls, format: .sevenZip, level: 5, encrypt: true, separate: true)
-        case .encryptZipSeparate: Workflow.quickCompress(paths: urls, format: .zip, level: 5, encrypt: true, separate: true)
+        case .encrypt7z: dependencies.quickCompress(urls, .sevenZip, 5, true, false)
+        case .encryptZip: dependencies.quickCompress(urls, .zip, 5, true, false)
+        case .encrypt7zSeparate: dependencies.quickCompress(urls, .sevenZip, 5, true, true)
+        case .encryptZipSeparate: dependencies.quickCompress(urls, .zip, 5, true, true)
 
         case .customCompress:
-            WindowManager.shared.showCompressDialog(sources: urls)
+            dependencies.customCompress(urls)
 
         case .setPassword:
-            setEncryptPassword()
+            dependencies.setPassword()
 
         case .open:
-            for u in urls { WindowManager.shared.openArchive(at: u) }
+            dependencies.open(urls)
         }
     }
 
     /// 只保留绝对路径、已存在且标准化后的文件 URL，避免 URL 注入相对路径或伪造不存在路径。
-    static func sanitizedPaths(_ paths: [String]) -> [URL] {
+    nonisolated static func sanitizedPaths(_ paths: [String]) -> [URL] {
         var seen = Set<String>()
         var result: [URL] = []
         for raw in paths {
@@ -84,7 +118,7 @@ enum ActionRouter {
         return result
     }
 
-    static func isMutating(_ action: FinderProtocol.Action) -> Bool {
+    nonisolated static func isMutating(_ action: FinderProtocol.Action) -> Bool {
         switch action {
         case .open, .customCompress, .setPassword:
             return false
@@ -93,7 +127,7 @@ enum ActionRouter {
         }
     }
 
-    private static func actionTitle(_ action: FinderProtocol.Action) -> String {
+    nonisolated static func actionTitle(_ action: FinderProtocol.Action) -> String {
         switch action {
         case .extractSeparate: return "解压到单独文件夹"
         case .extractSeparateDelete: return "解压到单独文件夹并删除原压缩包"
@@ -121,12 +155,12 @@ enum ActionRouter {
         let destructive = action == .extractHereDelete || action == .extractSeparateDelete
         let names = urls.prefix(8).map { "· \($0.lastPathComponent)" }.joined(separator: "\n")
         let more = urls.count > 8 ? "\n… 共 \(urls.count) 个项目" : ""
-        return Dialogs.confirm("确认执行「\(actionTitle(action))」？",
-                               message: "该操作由外部链接（sevenzip://）请求执行，请确认是否为你在访达中选择的操作：\n\(names)\(more)",
-                               okTitle: "继续", destructive: destructive)
+        return dependencies.confirm("确认执行「\(actionTitle(action))」？",
+                                    "该操作由外部链接（sevenzip://）请求执行，请确认是否为你在访达中选择的操作：\n\(names)\(more)",
+                                    "继续", destructive)
     }
 
-    private static func setEncryptPassword() {
+    private static func setEncryptPasswordLive() {
         // 不预填已保存的当前密码：外部触发的弹窗不应暴露旧密码
         guard let entered = Dialogs.promptPassword(title: "设置加密密码",
                                                    message: "设置后，「加密压缩」操作将使用此密码。",
@@ -137,7 +171,7 @@ enum ActionRouter {
         Dialogs.alert("已设置加密密码", message: "之后的「加密压缩」将使用新密码。", style: .informational)
     }
 
-    private static func extractArchives(_ urls: [URL], separate: Bool, deleteArchive: Bool) {
+    private static func extractArchivesLive(_ urls: [URL], separate: Bool, deleteArchive: Bool) {
         let archives = urls.filter { ArchiveNaming.isArchiveFile($0) }
         guard !archives.isEmpty else {
             Dialogs.alert("没有可解压的压缩包", message: "请选择压缩包文件后再试。")

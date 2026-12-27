@@ -149,8 +149,12 @@ extension SevenZip {
 
     // MARK: - 列表
 
+    static let maxListEntries = ListParser.defaultMaxEntries
+
     /// 列出压缩包内容。密码错误/需要密码时抛出 `SevenZipError.passwordRequired`。
-    func list(archive: URL, password: String? = nil) throws -> ArchiveInfo {
+    /// 列表输出按行流式解析（不把完整 `-slt` 文本读入内存），条目数/单行长度超限时给出明确错误；
+    /// `onProgress` 报告已解析条目数（节流约 100ms）。
+    func list(archive: URL, password: String? = nil, onProgress: ((Int) -> Void)? = nil) throws -> ArchiveInfo {
         // 标准结尾的 tar 包裹（.tar.gz/.tgz/...）：先用进程内 libarchive 直接读取内部条目，
         // 避免列表时把整个 tar 解到临时目录（打开大包更快、不占双倍磁盘）。
         if ArchiveNaming.isWrappedTarFile(archive), let info = try? LibArchiveLister.list(archive: archive) {
@@ -159,13 +163,9 @@ extension SevenZip {
         var args = ["l", "-slt", "-sccUTF-8"]
         if let password, !password.isEmpty { args.append("-p\(password)") }
         args.append(archive.path)
-        let res = try run(args)
-        if res.exitCode != 0 {
-            // 列表命令把密码问题（包括加密文件头）统一报为「需要密码」，由调用方决定是否提示输入
-            if SevenZip.outputIndicatesPasswordIssue(res.output) { throw SevenZipError.passwordRequired }
-            throw mapFailure(res, allowWarning: false) ?? SevenZipError.failed(code: res.exitCode, message: cleanError(res.output))
-        }
-        let info = try parseList(res.stdout, archive: archive, fallbackName: singleStreamEntryName(for: archive))
+        let info = try runListStreaming(args: args, archive: archive,
+                                        fallbackName: singleStreamEntryName(for: archive),
+                                        onProgress: onProgress, maxEntries: Self.maxListEntries)
         // 内容为 tar 包裹但文件名未使用标准复合后缀（如 data.gz）：识别后同样透明展开内部 tar。
         let detected = isTarWrappedInfo(info)
         if detected {
@@ -174,8 +174,9 @@ extension SevenZip {
             cacheLock.unlock()
         }
         if ArchiveNaming.isWrappedTarFile(archive) || detected, let tar = try? innerTar(for: archive, force: detected) {
-            let innerRes = try run(["l", "-slt", "-sccUTF-8", tar.path])
-            if innerRes.exitCode == 0, let inner = try? parseList(innerRes.stdout, archive: tar) {
+            let innerArgs = ["l", "-slt", "-sccUTF-8", tar.path]
+            if let inner = try? runListStreaming(args: innerArgs, archive: tar, fallbackName: nil,
+                                                 onProgress: nil, maxEntries: Self.maxListEntries) {
                 let format = ArchiveNaming.wrappedTarFormat(forFileName: archive.lastPathComponent) ?? "tar"
                 let fileSize = (try? FileManager.default.attributesOfItem(atPath: archive.path)[.size] as? NSNumber)?.int64Value ?? 0
                 return ArchiveInfo(url: archive, format: format, physicalSize: info.physicalSize > 0 ? info.physicalSize : fileSize,
@@ -195,66 +196,87 @@ extension SevenZip {
         return base.isEmpty ? name : base
     }
 
-    func parseList(_ output: String, archive: URL, fallbackName: String? = nil) throws -> ArchiveInfo {
-        let rawLines = output.split(separator: "\n", omittingEmptySubsequences: false).map {
-            String($0).replacingOccurrences(of: "\r", with: "")
-        }
-        var header: [String: String] = [:]
-        var entryDicts: [[String: String]] = []
-        var state = 0 // 0 起始 / 1 头部 / 2 条目
-        var current: [String: String]?
-        var foundSeparator = false
-        for line in rawLines {
-            if state < 2 {
-                if line == "--" { state = 1; continue }
-                if line == "----------" { state = 2; foundSeparator = true; continue }
-                if state == 1, let r = line.range(of: " = ") {
-                    header[String(line[..<r.lowerBound])] = String(line[r.upperBound...])
-                }
-            } else {
-                if line.trimmingCharacters(in: .whitespaces).isEmpty {
-                    if let c = current, !c.isEmpty { entryDicts.append(c); current = nil }
-                } else if let r = line.range(of: " = ") {
-                    if current == nil { current = [:] }
-                    current![String(line[..<r.lowerBound])] = String(line[r.upperBound...])
-                }
-            }
-        }
-        if let c = current, !c.isEmpty { entryDicts.append(c) }
-        if !foundSeparator {
-            if SevenZip.outputIndicatesPasswordIssue(output) {
-                throw SevenZipError.passwordRequired
-            }
-            throw SevenZipError.failed(code: 2, message: "无法解析压缩包列表")
+    /// 启动 7zz 列表命令：stdout 在当前线程流式喂给 ListParser，stderr 在后台并发读取；
+    /// stdout/stderr 仅保留有界诊断文本（各 64KB）用于密码/错误识别。
+    private func runListStreaming(args: [String], archive: URL, fallbackName: String?,
+                                  onProgress: ((Int) -> Void)?, maxEntries: Int) throws -> ArchiveInfo {
+        guard binaryExists else { throw SevenZipError.toolNotFound }
+        let process = Process()
+        process.executableURL = binaryURL
+        process.arguments = args
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = errPipe
+        process.standardInput = FileHandle.nullDevice
+        do { try process.run() } catch {
+            throw SevenZipError.failed(code: -1, message: error.localizedDescription)
         }
 
-        var entries: [(key: String, node: ArchiveNode)] = []
-        for d in entryDicts {
-            var rawPath = d["Path"] ?? ""
-            if rawPath.isEmpty { rawPath = fallbackName ?? "" }
-            guard !rawPath.isEmpty else { continue }
-            let comps = ArchiveNaming.normalizedComponents(rawPath)
-            if comps.isEmpty { continue }
-            let key = comps.joined(separator: "/")
-            let attrs = d["Attributes"] ?? ""
-            let isDir = d["Folder"] == "+" || attrs.hasPrefix("D")
-            let size = Int64((d["Size"] ?? "0").trimmingCharacters(in: .whitespaces)) ?? 0
-            let packed = Int64((d["Packed Size"] ?? "0").trimmingCharacters(in: .whitespaces)) ?? 0
-            let modified = parseSevenZipDate(d["Modified"] ?? "")
-            let encrypted = d["Encrypted"] == "+"
-            var cleanPath = rawPath
-            if cleanPath.hasSuffix("/") { cleanPath = String(cleanPath.dropLast()) }
-            let node = ArchiveNode(path: cleanPath, name: comps.last!, size: isDir ? 0 : size,
-                                   packedSize: packed, modified: modified, isDirectory: isDir,
-                                   isEncrypted: encrypted, method: d["Method"] ?? "", crc: d["CRC"] ?? "",
-                                   attributes: attrs, isSynthetic: false)
-            entries.append((key, node))
+        let errGroup = DispatchGroup()
+        let errLock = NSLock()
+        var errData = Data()
+        errGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let data = errPipe.fileHandleForReading.readDataToEndOfFile()
+            errLock.lock()
+            errData = data.count > 65536 ? data.prefix(65536) : data
+            errLock.unlock()
+            errGroup.leave()
         }
 
-        let physical = Int64((header["Physical Size"] ?? "").trimmingCharacters(in: .whitespaces))
-        let format = header["Type"] ?? archive.pathExtension
-        return assembleArchiveInfo(url: archive, format: format, physicalSize: physical, entries: entries,
-                                   headerEncrypted: header["Encrypted"] == "+", solid: header["Solid"] == "+",
-                                   method: header["Method"] ?? "")
+        var parser = ListParser(fallbackName: fallbackName, maxEntries: maxEntries)
+        var diagnostic = Data()
+        var parseError: Error?
+        var lastReportedCount = -1
+        var lastReport = Date.distantPast
+        let outHandle = outPipe.fileHandleForReading
+        while true {
+            let chunk = outHandle.availableData
+            if chunk.isEmpty { break }
+            if diagnostic.count < 65536 {
+                diagnostic.append(chunk.prefix(65536 - diagnostic.count))
+            }
+            if parseError == nil {
+                do { try parser.feed(chunk) } catch { parseError = error }
+            }
+            let count = parser.entryCount
+            if count != lastReportedCount, let onProgress, Date().timeIntervalSince(lastReport) >= 0.1 {
+                lastReport = Date()
+                lastReportedCount = count
+                onProgress(count)
+            }
+        }
+        try? outHandle.close()
+        process.waitUntilExit()
+        errGroup.wait()
+
+        if let parseError { throw parseError }
+        errLock.lock()
+        let err = errData
+        errLock.unlock()
+        let outcome = RunOutcome(exitCode: process.terminationStatus,
+                                 terminationReason: process.terminationReason,
+                                 stdout: String(decoding: diagnostic, as: UTF8.self),
+                                 stderr: String(decoding: err, as: UTF8.self),
+                                 data: diagnostic)
+        if outcome.exitCode != 0 {
+            // 列表命令把密码问题（包括加密文件头）统一报为「需要密码」，由调用方决定是否提示输入
+            if SevenZip.outputIndicatesPasswordIssue(outcome.output) { throw SevenZipError.passwordRequired }
+            throw mapFailure(outcome, allowWarning: false)
+                ?? SevenZipError.failed(code: outcome.exitCode, message: cleanError(outcome.output))
+        }
+        if let onProgress, parser.entryCount != lastReportedCount {
+            onProgress(parser.entryCount)
+        }
+        return try parser.finish(archive: archive, diagnostic: outcome.output)
+    }
+
+    /// 兼容入口：对完整 `-slt` 文本做解析（自测/小样本使用）；默认同样受条目数/行长度上限保护。
+    func parseList(_ output: String, archive: URL, fallbackName: String? = nil,
+                   maxEntries: Int = ListParser.defaultMaxEntries) throws -> ArchiveInfo {
+        var parser = ListParser(fallbackName: fallbackName, maxEntries: maxEntries)
+        try parser.feed(Data(output.utf8))
+        return try parser.finish(archive: archive, diagnostic: output)
     }
 }

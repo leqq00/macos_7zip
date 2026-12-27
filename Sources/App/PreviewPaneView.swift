@@ -27,7 +27,7 @@ final class PreviewPaneView: NSView {
         eyeButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "显示或隐藏预览")
         eyeButton.contentTintColor = .secondaryLabelColor
         eyeButton.toolTip = "显示或隐藏预览面板（\(Shortcuts.togglePreview.display)）"
-        eyeButton.setAccessibilityLabel("显示或隐藏预览面板")
+        eyeButton.setAccessibilityLabel(L("显示或隐藏预览面板"))
         eyeButton.target = self
         eyeButton.action = #selector(eyeClicked)
         addSubview(eyeButton)
@@ -183,7 +183,6 @@ final class PreviewPaneView: NSView {
     override func layout() {
         super.layout()
         let w = bounds.width
-        let h = bounds.height
         eyeButton.frame = NSRect(x: w - 34, y: 8, width: 26, height: 24)
 
         let content = contentRect

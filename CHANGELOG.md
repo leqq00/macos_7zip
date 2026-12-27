@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+### 并发硬化与收口（本轮）
+
+- 启用 `-strict-concurrency=targeted`：UI 控制器、`Workflow`、`OperationRunner`、`SettingsStore` 标注 `@MainActor`；`SevenZip`/模型/进度类型显式 `Sendable` 或 `@unchecked Sendable` + 锁说明。
+- `Workflow` 密码流程改为 async/await（`promptValidPassword` / `findPasswordOrPrompt` / `openArchiveResult`），`Workflow.Dependencies` 可注入引擎与密码交互；`ActionRouter.Dependencies` 可注入确认与动作分发。
+- `OperationRunner` 改为 MainActor 状态机 + 可取消令牌：取消当前操作同时丢弃排队任务。
+- `SevenZip.list` 流式解析（`ListParser`）：行上限 1MB、条目上限 300,000、`onProgress` 报告条目数；窗口打开时显示已读条目数；Quick Look libarchive 路径同样限制条目数。
+- 统一术语为“解压”（菜单/工具栏/解压对话框/快捷键帮助/文档）。
+- 本地化：新增 `L()` 与 `zh-Hans`/`en` `Localizable.strings`，覆盖主菜单、工具栏、过滤器、解压对话框、格式目录、错误信息及部分设置/文件类型界面；Info.plist 声明 zh-Hans/en。
+- 布局：解压对话框迁移 NSStackView + Auto Layout（`SheetBuilder.addAutoLayoutActionButtons`）。
+- 新增 `docs/adr/0001~0003`、`docs/release-runbook.md`、`docs/upgrade-7zz.md`。
+- 测试增至 209 项（新增 ActionRouter/Workflow 注入分支、ListParser 上限/分块、流式进度、OperationRunner 排队取消等）。
+
 ### 工程化
 
 - 初始化 Git 仓库并新增 GitHub Actions CI（lint、构建、自测、截图冒烟）。

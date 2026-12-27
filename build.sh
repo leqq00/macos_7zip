@@ -88,7 +88,7 @@ compile_all() {
 
   if needs_build "$BIN/7ZipGUI" "$ROOT/Sources/Shared" "$ROOT/Sources/App" "$GEN/BuildInfo.swift"; then
     echo "==> 编译主应用 ($ARCH)"
-    swiftc -swift-version 5 -O -target "$target" \
+    swiftc -swift-version 5 -O -strict-concurrency=targeted -target "$target" \
       -framework AppKit -framework UniformTypeIdentifiers -framework CoreServices \
       -larchive \
       "$GEN"/BuildInfo.swift "$ROOT"/Sources/Shared/*.swift "$ROOT"/Sources/App/*.swift \
@@ -103,7 +103,7 @@ compile_all() {
       # 测试二进制不编入正式 App 的 main.swift，以 Tests/main.swift 为入口并带上自测/截图工具
       local app_sources=()
       while IFS= read -r f; do app_sources+=("$f"); done < <(find "$ROOT/Sources/App" -name '*.swift' ! -name 'main.swift' | sort)
-      swiftc -swift-version 5 -O -target "$target" -DSELFTEST \
+      swiftc -swift-version 5 -O -strict-concurrency=targeted -target "$target" -DSELFTEST \
         -framework AppKit -framework UniformTypeIdentifiers -framework CoreServices \
         -larchive \
         "$GEN"/BuildInfo.swift "$ROOT"/Sources/Shared/*.swift "${app_sources[@]}" "$ROOT"/Tests/*.swift \
@@ -115,7 +115,7 @@ compile_all() {
 
   if needs_build "$BIN/FinderExtension" "$ROOT/Sources/Shared/ArchiveNaming.swift" "$ROOT/Sources/Shared/FinderProtocol.swift" "$ROOT/Sources/FinderExtension"; then
     echo "==> 编译 Finder 扩展 ($ARCH)"
-    swiftc -swift-version 5 -O -target "$target" -application-extension \
+    swiftc -swift-version 5 -O -strict-concurrency=targeted -target "$target" -application-extension \
       -module-name FinderExtension -framework Cocoa -framework FinderSync \
       -Xlinker -e -Xlinker _NSExtensionMain \
       "$ROOT"/Sources/Shared/ArchiveNaming.swift "$ROOT"/Sources/Shared/FinderProtocol.swift \
@@ -128,13 +128,13 @@ compile_all() {
   if needs_build "$BIN/QuickLookExtension" "$ROOT/Sources/Shared" "$ROOT/Sources/QuickLookExtension"; then
     echo "==> 编译快速查看扩展 ($ARCH)"
     # 快速查看扩展在沙盒内运行、不能执行子进程，直接用系统 libarchive 解析压缩包
-    swiftc -swift-version 5 -O -target "$target" -application-extension \
+    swiftc -swift-version 5 -O -strict-concurrency=targeted -target "$target" -application-extension \
       -module-name QuickLookExtension -framework Cocoa -framework QuickLookUI -framework UniformTypeIdentifiers \
       -Xlinker -e -Xlinker _NSExtensionMain \
       "$ROOT"/Sources/Shared/Formatting.swift "$ROOT"/Sources/Shared/ArchiveModels.swift \
       "$ROOT"/Sources/Shared/SevenZipError.swift "$ROOT"/Sources/Shared/ArchiveNaming.swift \
-      "$ROOT"/Sources/Shared/Concurrency.swift "$ROOT"/Sources/Shared/FileTypeCatalog.swift "$ROOT"/Sources/Shared/LabelCellFactory.swift \
-      "$ROOT"/Sources/Shared/LibArchiveLister.swift "$ROOT"/Sources/QuickLookExtension/PreviewViewController.swift \
+      "$ROOT"/Sources/Shared/Concurrency.swift "$ROOT"/Sources/Shared/Localization.swift "$ROOT"/Sources/Shared/FileTypeCatalog.swift "$ROOT"/Sources/Shared/LabelCellFactory.swift \
+      "$ROOT"/Sources/Shared/ListParser.swift "$ROOT"/Sources/Shared/LibArchiveLister.swift "$ROOT"/Sources/QuickLookExtension/PreviewViewController.swift \
       -larchive \
       -o "$BIN/QuickLookExtension"
   else
@@ -156,6 +156,10 @@ cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 cp "$ROOT/Resources/License-7zip.txt" "$APP/Contents/Resources/License-7zip.txt"
 cp "$ROOT/Resources/readme-7zip.txt" "$APP/Contents/Resources/readme-7zip.txt"
 cp "$ROOT/Resources/bin/7zz" "$APP/Contents/Resources/bin/7zz"
+# 本地化资源（zh-Hans 为源语言 key 即中文；en 提供英文翻译）
+for lproj in "$ROOT"/Resources/*.lproj; do
+  [ -d "$lproj" ] && cp -R "$lproj" "$APP/Contents/Resources/"
+done
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 cp "$BIN/FinderExtension" "$APP/Contents/PlugIns/FinderExtension.appex/Contents/MacOS/FinderExtension"

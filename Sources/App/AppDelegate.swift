@@ -1,9 +1,10 @@
 import AppKit
 import CoreServices
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
-    private let servicesMenu = NSMenu(title: "服务")
-    private let recentMenu = NSMenu(title: "打开最近")
+    private let servicesMenu = NSMenu(title: L("服务"))
+    private let recentMenu = NSMenu(title: L("打开最近"))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 确保 sevenzip:// 始终由本应用处理（Finder 扩展通过该 scheme 回调）
@@ -18,11 +19,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         WindowManager.shared.showWelcome()
         NSApp.activate(ignoringOtherApps: true)
         NotificationCenter.default.addObserver(forName: SettingsStore.saveFailedNotification, object: nil, queue: .main) { _ in
-            let message = SettingsStore.shared.lastSaveError ?? "未知错误"
-            Dialogs.alert("无法保存设置", message: "设置无法写入磁盘（\(message)），当前修改可能不会被保存。", window: WindowManager.shared.controllers.first?.window)
+            MainActor.assumeIsolated {
+                let message = SettingsStore.shared.lastSaveError ?? "未知错误"
+                Dialogs.alert("无法保存设置", message: "设置无法写入磁盘（\(message)），当前修改可能不会被保存。", window: WindowManager.shared.controllers.first?.window)
+            }
         }
         if let warning = SettingsStore.shared.consumeLoadWarning() {
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 Dialogs.alert("设置文件无法读取", message: warning, window: WindowManager.shared.controllers.first?.window)
             }
         }
@@ -78,67 +81,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // 应用菜单
         let appItem = NSMenuItem()
         let appMenu = NSMenu(title: "7-Zip GUI")
-        appMenu.addItem(item("关于 7-Zip GUI", #selector(showAbout), target: self))
+        appMenu.addItem(item(L("关于 7-Zip GUI"), #selector(showAbout), target: self))
         appMenu.addItem(.separator())
-        appMenu.addItem(item("设置…", #selector(showSettings), Shortcuts.settings, target: self))
+        appMenu.addItem(item(L("设置…"), #selector(showSettings), Shortcuts.settings, target: self))
         appMenu.addItem(.separator())
-        let servicesItem = NSMenuItem(title: "服务", action: nil, keyEquivalent: "")
+        let servicesItem = NSMenuItem(title: L("服务"), action: nil, keyEquivalent: "")
         servicesItem.submenu = servicesMenu
         appMenu.addItem(servicesItem)
         NSApp.servicesMenu = servicesMenu
         appMenu.addItem(.separator())
-        appMenu.addItem(item("隐藏 7-Zip GUI", #selector(NSApplication.hide(_:)), Shortcuts.hideApp, target: NSApp))
-        appMenu.addItem(item("隐藏其他", #selector(NSApplication.hideOtherApplications(_:)), Shortcuts.hideOthers, target: NSApp))
-        appMenu.addItem(item("显示全部", #selector(NSApplication.unhideAllApplications(_:)), target: NSApp))
+        appMenu.addItem(item(L("隐藏 7-Zip GUI"), #selector(NSApplication.hide(_:)), Shortcuts.hideApp, target: NSApp))
+        appMenu.addItem(item(L("隐藏其他"), #selector(NSApplication.hideOtherApplications(_:)), Shortcuts.hideOthers, target: NSApp))
+        appMenu.addItem(item(L("显示全部"), #selector(NSApplication.unhideAllApplications(_:)), target: NSApp))
         appMenu.addItem(.separator())
-        appMenu.addItem(item("退出 7-Zip GUI", #selector(NSApplication.terminate(_:)), Shortcuts.quit, target: NSApp))
+        appMenu.addItem(item(L("退出 7-Zip GUI"), #selector(NSApplication.terminate(_:)), Shortcuts.quit, target: NSApp))
         appItem.submenu = appMenu
         mainMenu.addItem(appItem)
 
         // 文件
         let fileItem = NSMenuItem()
-        let fileMenu = NSMenu(title: "文件")
-        fileMenu.addItem(item("打开压缩包…", #selector(openArchiveMenu), Shortcuts.openArchive, target: self))
-        fileMenu.addItem(item("压缩文件或文件夹…", #selector(newArchiveMenu), Shortcuts.newArchive, target: self))
+        let fileMenu = NSMenu(title: L("文件"))
+        fileMenu.addItem(item(L("打开压缩包…"), #selector(openArchiveMenu), Shortcuts.openArchive, target: self))
+        fileMenu.addItem(item(L("压缩文件或文件夹…"), #selector(newArchiveMenu), Shortcuts.newArchive, target: self))
         recentMenu.delegate = self
-        let recentItem = NSMenuItem(title: "打开最近", action: nil, keyEquivalent: "")
+        let recentItem = NSMenuItem(title: L("打开最近"), action: nil, keyEquivalent: "")
         recentItem.submenu = recentMenu
         fileMenu.addItem(recentItem)
         fileMenu.addItem(.separator())
-        fileMenu.addItem(item("关闭窗口", #selector(NSWindow.performClose(_:)), Shortcuts.closeWindow))
+        fileMenu.addItem(item(L("关闭窗口"), #selector(NSWindow.performClose(_:)), Shortcuts.closeWindow))
         fileItem.submenu = fileMenu
         mainMenu.addItem(fileItem)
 
         // 编辑
         let editItem = NSMenuItem()
-        let editMenu = NSMenu(title: "编辑")
-        editMenu.addItem(item("撤销", Selector(("undo:")), Shortcuts.undo))
-        editMenu.addItem(item("重做", Selector(("redo:")), Shortcuts.redo))
+        let editMenu = NSMenu(title: L("编辑"))
+        editMenu.addItem(item(L("撤销"), Selector(("undo:")), Shortcuts.undo))
+        editMenu.addItem(item(L("重做"), Selector(("redo:")), Shortcuts.redo))
         editMenu.addItem(.separator())
-        editMenu.addItem(item("剪切", #selector(NSText.cut(_:)), Shortcuts.cut))
-        editMenu.addItem(item("拷贝", #selector(NSText.copy(_:)), Shortcuts.copy))
-        editMenu.addItem(item("粘贴", #selector(NSText.paste(_:)), Shortcuts.paste))
-        editMenu.addItem(item("全选", #selector(NSText.selectAll(_:)), Shortcuts.selectAll))
+        editMenu.addItem(item(L("剪切"), #selector(NSText.cut(_:)), Shortcuts.cut))
+        editMenu.addItem(item(L("拷贝"), #selector(NSText.copy(_:)), Shortcuts.copy))
+        editMenu.addItem(item(L("粘贴"), #selector(NSText.paste(_:)), Shortcuts.paste))
+        editMenu.addItem(item(L("全选"), #selector(NSText.selectAll(_:)), Shortcuts.selectAll))
         editItem.submenu = editMenu
         mainMenu.addItem(editItem)
 
         // 显示
         let viewItem = NSMenuItem()
-        let viewMenu = NSMenu(title: "显示")
-        viewMenu.addItem(item("显示/隐藏预览", #selector(togglePreviewMenu), Shortcuts.togglePreview, target: self))
-        viewMenu.addItem(item("列表视图", #selector(listViewMenu), Shortcuts.listView, target: self))
-        viewMenu.addItem(item("网格视图", #selector(gridViewMenu), Shortcuts.gridView, target: self))
+        let viewMenu = NSMenu(title: L("显示"))
+        viewMenu.addItem(item(L("显示/隐藏预览"), #selector(togglePreviewMenu), Shortcuts.togglePreview, target: self))
+        viewMenu.addItem(item(L("列表视图"), #selector(listViewMenu), Shortcuts.listView, target: self))
+        viewMenu.addItem(item(L("网格视图"), #selector(gridViewMenu), Shortcuts.gridView, target: self))
         viewMenu.addItem(.separator())
-        viewMenu.addItem(item("刷新", #selector(refreshMenu), Shortcuts.refresh, target: self))
+        viewMenu.addItem(item(L("刷新"), #selector(refreshMenu), Shortcuts.refresh, target: self))
         viewMenu.addItem(.separator())
 
         // 排序方式子菜单
-        let sortMenu = NSMenu(title: "排序方式")
+        let sortMenu = NSMenu(title: L("排序方式"))
         let sortItems: [(String, KeyCombo, Int)] = [
-            ("按名称排序", Shortcuts.sortByName, 0),
-            ("按大小排序", Shortcuts.sortBySize, 1),
-            ("按修改日期排序", Shortcuts.sortByDate, 2),
-            ("按种类排序", Shortcuts.sortByKind, 3),
+            (L("按名称排序"), Shortcuts.sortByName, 0),
+            (L("按大小排序"), Shortcuts.sortBySize, 1),
+            (L("按修改日期排序"), Shortcuts.sortByDate, 2),
+            (L("按种类排序"), Shortcuts.sortByKind, 3),
         ]
         for (title, combo, tag) in sortItems {
             let mi = item(title, #selector(sortMenuAction(_:)), combo, target: self)
@@ -146,19 +149,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             sortMenu.addItem(mi)
         }
         sortMenu.addItem(.separator())
-        sortMenu.addItem(item("切换排序方向", #selector(toggleSortDirectionMenu), Shortcuts.toggleSortDirection, target: self))
-        let sortItem = NSMenuItem(title: "排序方式", action: nil, keyEquivalent: "")
+        sortMenu.addItem(item(L("切换排序方向"), #selector(toggleSortDirectionMenu), Shortcuts.toggleSortDirection, target: self))
+        let sortItem = NSMenuItem(title: L("排序方式"), action: nil, keyEquivalent: "")
         sortItem.submenu = sortMenu
         viewMenu.addItem(sortItem)
 
         // 过滤器子菜单
-        let filterMenu = NSMenu(title: "过滤器")
+        let filterMenu = NSMenu(title: L("过滤器"))
         for (i, f) in ArchiveFilter.allCases.enumerated() {
             let mi = item(f.title, #selector(filterMenuAction(_:)), Shortcuts.filter(i), target: self)
             mi.tag = f.rawValue
             filterMenu.addItem(mi)
         }
-        let filterItem = NSMenuItem(title: "过滤器", action: nil, keyEquivalent: "")
+        let filterItem = NSMenuItem(title: L("过滤器"), action: nil, keyEquivalent: "")
         filterItem.submenu = filterMenu
         viewMenu.addItem(filterItem)
         viewItem.submenu = viewMenu
@@ -166,41 +169,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
         // 操作
         let actionItem = NSMenuItem()
-        let actionMenu = NSMenu(title: "操作")
-        actionMenu.addItem(item("预览所选文件", #selector(previewMenu), Shortcuts.preview, target: self))
+        let actionMenu = NSMenu(title: L("操作"))
+        actionMenu.addItem(item(L("预览所选文件"), #selector(previewMenu), Shortcuts.preview, target: self))
         actionMenu.addItem(.separator())
-        actionMenu.addItem(item("提取…", #selector(extractMenu), Shortcuts.extract, target: self))
-        actionMenu.addItem(item("全部解压…", #selector(extractAllMenu), Shortcuts.extractAll, target: self))
-        actionMenu.addItem(item("添加文件…", #selector(addFilesMenu), Shortcuts.addFiles, target: self))
+        actionMenu.addItem(item(L("解压所选…"), #selector(extractMenu), Shortcuts.extract, target: self))
+        actionMenu.addItem(item(L("全部解压…"), #selector(extractAllMenu), Shortcuts.extractAll, target: self))
+        actionMenu.addItem(item(L("添加文件…"), #selector(addFilesMenu), Shortcuts.addFiles, target: self))
         actionMenu.addItem(.separator())
-        actionMenu.addItem(item("删除", #selector(deleteMenu), Shortcuts.delete, target: self))
-        actionMenu.addItem(item("清理", #selector(cleanMenu), Shortcuts.clean, target: self))
-        actionMenu.addItem(item("重命名…", #selector(renameMenu), Shortcuts.rename, target: self))
+        actionMenu.addItem(item(L("删除"), #selector(deleteMenu), Shortcuts.delete, target: self))
+        actionMenu.addItem(item(L("清理"), #selector(cleanMenu), Shortcuts.clean, target: self))
+        actionMenu.addItem(item(L("重命名…"), #selector(renameMenu), Shortcuts.rename, target: self))
         actionMenu.addItem(.separator())
-        actionMenu.addItem(item("在访达中显示压缩包", #selector(revealMenu), Shortcuts.reveal, target: self))
+        actionMenu.addItem(item(L("在访达中显示压缩包"), #selector(revealMenu), Shortcuts.reveal, target: self))
         actionMenu.addItem(.separator())
-        actionMenu.addItem(item("取消当前操作", #selector(cancelOperationMenu), Shortcuts.cancelOperation, target: self))
+        actionMenu.addItem(item(L("取消当前操作"), #selector(cancelOperationMenu), Shortcuts.cancelOperation, target: self))
         actionItem.submenu = actionMenu
         mainMenu.addItem(actionItem)
 
         // 窗口
         let windowItem = NSMenuItem()
-        let windowMenu = NSMenu(title: "窗口")
-        windowMenu.addItem(item("最小化", #selector(NSWindow.performMiniaturize(_:)), Shortcuts.minimize))
-        windowMenu.addItem(item("缩放", #selector(NSWindow.performZoom(_:))))
+        let windowMenu = NSMenu(title: L("窗口"))
+        windowMenu.addItem(item(L("最小化"), #selector(NSWindow.performMiniaturize(_:)), Shortcuts.minimize))
+        windowMenu.addItem(item(L("缩放"), #selector(NSWindow.performZoom(_:))))
         windowMenu.addItem(.separator())
-        windowMenu.addItem(item("前置全部窗口", #selector(NSApplication.arrangeInFront(_:)), target: NSApp))
+        windowMenu.addItem(item(L("前置全部窗口"), #selector(NSApplication.arrangeInFront(_:)), target: NSApp))
         windowItem.submenu = windowMenu
         mainMenu.addItem(windowItem)
         NSApp.windowsMenu = windowMenu
 
         // 帮助
         let helpItem = NSMenuItem()
-        let helpMenu = NSMenu(title: "帮助")
-        helpMenu.addItem(item("快捷键速查…", #selector(showShortcutHelp), Shortcuts.shortcutHelp, target: self))
+        let helpMenu = NSMenu(title: L("帮助"))
+        helpMenu.addItem(item(L("快捷键速查…"), #selector(showShortcutHelp), Shortcuts.shortcutHelp, target: self))
         helpMenu.addItem(.separator())
-        helpMenu.addItem(item("7-Zip 官网", #selector(open7ZipWebsite), target: self))
-        helpMenu.addItem(item("7-Zip 许可信息", #selector(showLicense), target: self))
+        helpMenu.addItem(item(L("7-Zip 官网"), #selector(open7ZipWebsite), target: self))
+        helpMenu.addItem(item(L("7-Zip 许可信息"), #selector(showLicense), target: self))
         helpItem.submenu = helpMenu
         mainMenu.addItem(helpItem)
         NSApp.helpMenu = helpMenu
@@ -285,7 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         menu.removeAllItems()
         let urls = NSDocumentController.shared.recentDocumentURLs.filter { ArchiveNaming.isArchiveFile($0) }
         guard !urls.isEmpty else {
-            let empty = NSMenuItem(title: "没有最近打开的压缩包", action: nil, keyEquivalent: "")
+            let empty = NSMenuItem(title: L("没有最近打开的压缩包"), action: nil, keyEquivalent: "")
             empty.isEnabled = false
             menu.addItem(empty)
             return
@@ -300,7 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             menu.addItem(mi)
         }
         menu.addItem(.separator())
-        let clear = NSMenuItem(title: "清除菜单", action: #selector(clearRecentMenu), keyEquivalent: Shortcuts.clearRecent.key)
+        let clear = NSMenuItem(title: L("清除菜单"), action: #selector(clearRecentMenu), keyEquivalent: Shortcuts.clearRecent.key)
         clear.keyEquivalentModifierMask = Shortcuts.clearRecent.modifiers
         clear.target = self
         menu.addItem(clear)

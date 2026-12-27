@@ -1,7 +1,7 @@
 import Foundation
 
 /// 应用设置（含解压/压缩密码本），保存在 ~/Library/Application Support/7ZipGUI/settings.json。
-struct AppSettings: Codable {
+struct AppSettings: Codable, Sendable {
     static let currentSchemaVersion = 1
 
     /// 设置文件结构版本，用于后续字段迁移与兼容判断。
@@ -67,6 +67,7 @@ extension AppSettings {
     }
 }
 
+@MainActor
 final class SettingsStore {
     static let shared = SettingsStore()
     static let didChangeNotification = Notification.Name("SettingsStoreDidChange")
@@ -77,10 +78,10 @@ final class SettingsStore {
 
     private(set) var settings: AppSettings
     let fileURL: URL
+    /// 串行写盘队列：只承载纯值快照的编码与原子写入，不访问任何 UI/主 Actor 状态。
     private let ioQueue = DispatchQueue(label: "7zipgui.settings-io", qos: .utility)
     private var pendingSave: DispatchWorkItem?
-    private let errorLock = NSLock()
-    private var _lastSaveError: String?
+    private(set) var lastSaveError: String?
     private var hasReportedSaveError = false
     private(set) var loadWarning: String?
 
@@ -137,20 +138,16 @@ final class SettingsStore {
         return loadWarning
     }
 
-    var lastSaveError: String? {
-        errorLock.lock()
-        defer { errorLock.unlock() }
-        return _lastSaveError
-    }
-
-    /// 修改设置：内存立即生效并通知界面，写盘按防抖异步执行。
+    /// 修改设置（仅主 Actor）：内存立即生效并通知界面，写盘按防抖异步执行。
     func update(_ mutate: (inout AppSettings) -> Void) {
         mutate(&settings)
         NotificationCenter.default.post(name: SettingsStore.didChangeNotification, object: self)
         pendingSave?.cancel()
         let snapshot = settings
+        let url = fileURL
+        // 防抖计时器挂在主队列；到期后才把纯值快照交给串行 IO 队列编码写盘。
         let work = DispatchWorkItem { [weak self] in
-            self?.ioQueue.async { self?.write(snapshot) }
+            self?.enqueueWrite(snapshot, to: url)
         }
         pendingSave = work
         DispatchQueue.main.asyncAfter(deadline: .now() + SettingsStore.saveDebounceInterval, execute: work)
@@ -161,10 +158,35 @@ final class SettingsStore {
         pendingSave?.cancel()
         pendingSave = nil
         let snapshot = settings
-        ioQueue.sync { self.write(snapshot) }
+        let url = fileURL
+        let error = ioQueue.sync { SettingsStore.writeSnapshot(snapshot, to: url) }
+        if let error { recordSaveError(error) } else { recordSaveSuccess() }
     }
 
-    private func write(_ snapshot: AppSettings) {
+    private func enqueueWrite(_ snapshot: AppSettings, to url: URL) {
+        ioQueue.async { [weak self] in
+            let error = SettingsStore.writeSnapshot(snapshot, to: url)
+            Task { @MainActor [weak self] in
+                if let error { self?.recordSaveError(error) } else { self?.recordSaveSuccess() }
+            }
+        }
+    }
+
+    private func recordSaveSuccess() {
+        lastSaveError = nil
+        hasReportedSaveError = false
+    }
+
+    private func recordSaveError(_ message: String) {
+        lastSaveError = message
+        guard !hasReportedSaveError else { return }
+        hasReportedSaveError = true
+        NotificationCenter.default.post(name: SettingsStore.saveFailedNotification,
+                                        object: self, userInfo: ["message": message])
+    }
+
+    /// 纯值写盘：不访问任何主 Actor 状态，可在串行 IO 队列安全执行。
+    nonisolated private static func writeSnapshot(_ snapshot: AppSettings, to fileURL: URL) -> String? {
         do {
             let dir = fileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
@@ -174,23 +196,9 @@ final class SettingsStore {
             let data = try encoder.encode(snapshot)
             try data.write(to: fileURL, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
-            errorLock.lock()
-            _lastSaveError = nil
-            hasReportedSaveError = false
-            errorLock.unlock()
+            return nil
         } catch {
-            let message = error.localizedDescription
-            errorLock.lock()
-            _lastSaveError = message
-            let shouldReport = !hasReportedSaveError
-            hasReportedSaveError = true
-            errorLock.unlock()
-            if shouldReport {
-                DispatchQueue.main.async {
-                    NotificationCenter.default.post(name: SettingsStore.saveFailedNotification,
-                                                    object: self, userInfo: ["message": message])
-                }
-            }
+            return error.localizedDescription
         }
     }
 

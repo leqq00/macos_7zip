@@ -2,7 +2,9 @@ import Foundation
 
 /// 官方 7-Zip 26.06 命令行版（7zz，arm64）的进程封装核心。
 /// 列表 / 解压 / 压缩等具体操作拆分在 `SevenZipList.swift` 与 `SevenZipOperations.swift`。
-final class SevenZip {
+/// 线程安全说明：`binaryURL` 与 `binaryExists` 只读；wrapped tar 缓存、已识别 tar 路径均由 `cacheLock` 保护，
+/// 其余计算为每次调用的局部状态，因此可显式声明为 @unchecked Sendable。
+final class SevenZip: @unchecked Sendable {
     static let shared = SevenZip()
 
     let binaryURL: URL
@@ -45,7 +47,7 @@ final class SevenZip {
 
     // MARK: - wrapped tar 缓存状态（实现见 SevenZipList.swift）
 
-    struct WrappedTarCacheEntry {
+    struct WrappedTarCacheEntry: Sendable {
         let mtime: Date
         let size: Int64
         let tar: URL
@@ -60,7 +62,7 @@ final class SevenZip {
 
     // MARK: - 底层进程执行
 
-    struct RunOutcome {
+    struct RunOutcome: Sendable {
         var exitCode: Int32
         var terminationReason: Process.TerminationReason
         var stdout: String
@@ -157,11 +159,10 @@ final class SevenZip {
         return res
     }
 
-    /// 7zz 输出中的密码问题特征串（各命令提示略有差异，统一在这里维护）。
+    /// 7zz 输出中的密码问题特征串（实现位于 SevenZipError.swift，供列表解析器与快速查看扩展共用）。
     /// 7zz 没有独立的「密码错误」退出码（统一为 2），因此密码识别仍需结合输出文本。
     static func outputIndicatesPasswordIssue(_ output: String) -> Bool {
-        output.contains("Wrong password") || output.contains("Headers Error")
-            || output.contains("Enter password") || output.contains("Can not open encrypted archive")
+        sevenZipOutputIndicatesPasswordIssue(output)
     }
 
     /// 把失败的 7zz 执行结果映射为统一错误：取消 / 密码错误 / 其他失败。

@@ -1,5 +1,6 @@
 import AppKit
 
+@MainActor
 final class WindowManager {
     static let shared = WindowManager()
     private(set) var controllers: [ArchiveWindowController] = []

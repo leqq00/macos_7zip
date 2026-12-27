@@ -1,7 +1,7 @@
 import Foundation
 
 /// 可创建的压缩格式。
-enum ArchiveFormat: String, CaseIterable, Codable {
+enum ArchiveFormat: String, CaseIterable, Codable, Sendable {
     case sevenZip = "7z"
     case zip = "zip"
     case tar = "tar"
@@ -39,7 +39,7 @@ enum ArchiveFormat: String, CaseIterable, Codable {
 }
 
 /// 解压时的覆盖策略。
-enum OverwriteMode: String, CaseIterable, Codable {
+enum OverwriteMode: String, CaseIterable, Codable, Sendable {
     case overwrite
     case skip
     case rename
@@ -54,9 +54,9 @@ enum OverwriteMode: String, CaseIterable, Codable {
 
     var title: String {
         switch self {
-        case .overwrite: return "覆盖已存在的文件"
-        case .skip: return "跳过已存在的文件"
-        case .rename: return "自动重命名已存在的文件"
+        case .overwrite: return L("覆盖已存在的文件")
+        case .skip: return L("跳过已存在的文件")
+        case .rename: return L("自动重命名已存在的文件")
         }
     }
 }
@@ -130,7 +130,7 @@ enum CompressionTargetCheck {
 }
 
 /// 压缩参数（对应 FastZip 的压缩选项）。
-struct CompressionOptions: Codable, Equatable {
+struct CompressionOptions: Codable, Equatable, Sendable {
     var format: ArchiveFormat = .sevenZip
     /// 0 存储 / 1 最快 / 3 快速 / 5 标准 / 7 最大 / 9 极限
     var level: Int = 5
@@ -166,7 +166,8 @@ struct CompressionOptions: Codable, Equatable {
 }
 
 /// 压缩包内的条目（树节点）。使用引用类型便于 NSOutlineView 按对象身份工作。
-final class ArchiveNode: NSObject {
+/// 构建完成后仅作只读访问（界面只主线程读取），因此标记为 @unchecked Sendable 以便跨并发边界传递。
+final class ArchiveNode: NSObject, @unchecked Sendable {
     /// 压缩包内的原始路径（作为 7zz 命令的条目参数）。
     let path: String
     let name: String
@@ -205,7 +206,8 @@ final class ArchiveNode: NSObject {
 }
 
 /// 压缩包解析结果。
-final class ArchiveInfo {
+/// 解析完成后不可变（持有的节点树只读），跨并发边界传递时标记为 @unchecked Sendable。
+final class ArchiveInfo: @unchecked Sendable {
     let url: URL
     let format: String
     let physicalSize: Int64

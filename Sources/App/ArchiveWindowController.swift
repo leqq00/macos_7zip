@@ -271,10 +271,10 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
             col.sortDescriptorPrototype = NSSortDescriptor(key: id, ascending: true)
             return col
         }
-        let nameCol = makeColumn("name", "名称", width: 300, minWidth: 150)
-        let sizeCol = makeColumn("size", "大小", width: 90, minWidth: 60)
-        let dateCol = makeColumn("date", "修改日期", width: 140, minWidth: 100)
-        let kindCol = makeColumn("kind", "种类", width: 110, minWidth: 70)
+        let nameCol = makeColumn("name", L("名称"), width: 300, minWidth: 150)
+        let sizeCol = makeColumn("size", L("大小"), width: 90, minWidth: 60)
+        let dateCol = makeColumn("date", L("修改日期"), width: 140, minWidth: 100)
+        let kindCol = makeColumn("kind", L("种类"), width: 110, minWidth: 70)
         outlineView.addTableColumn(nameCol)
         outlineView.addTableColumn(sizeCol)
         outlineView.addTableColumn(dateCol)
@@ -371,7 +371,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
-        panel.prompt = "压缩"
+        panel.prompt = L("压缩")
         panel.message = "请选择需要压缩的文件或文件夹"
         guard panel.runModal() == .OK, !panel.urls.isEmpty, let w = window else { return }
         Workflow.showCompressDialog(sources: panel.urls, window: w)
@@ -404,7 +404,13 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         loadingArchive = true
         window?.title = target.lastPathComponent
         toolbarView.titleLabel.stringValue = "正在打开…"
-        Workflow.openArchive(at: target, window: window) { [weak self] result in
+        Workflow.openArchive(at: target, window: window, onProgress: { [weak self] count in
+            // 进度回调来自后台列表线程：切回主 Actor 且忽略过期加载请求
+            Task { @MainActor [weak self] in
+                guard let self, self.loadGeneration == generation, self.loadingArchive else { return }
+                self.toolbarView.titleLabel.stringValue = String(format: L("正在打开…（%@ 个条目）"), "\(count)")
+            }
+        }) { [weak self] result in
             guard let self, self.loadGeneration == generation else { return }
             self.loadingArchive = false
             switch result {
@@ -841,12 +847,12 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         guard let info = archiveInfo, let url = archiveURL else { return }
         let nodes = selectedNodes()
         guard !nodes.isEmpty else {
-            Dialogs.alert("请选择要提取的文件", message: "请先在列表中选择需要提取的文件或文件夹。", style: .informational, window: window)
+            Dialogs.alert("请选择要解压的文件", message: "请先在列表中选择需要解压的文件或文件夹。", style: .informational, window: window)
             return
         }
         let entries = realEntryPaths(for: nodes)
         guard !entries.isEmpty else { return }
-        Workflow.showExtractDialog(archive: url, info: info, entries: entries, title: "提取",
+        Workflow.showExtractDialog(archive: url, info: info, entries: entries, title: "解压所选",
                                    window: window, knownPassword: archivePassword) { [weak self] pw in
             self?.archivePassword = pw
         }
@@ -854,7 +860,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
 
     func extractAll() {
         guard let info = archiveInfo, let url = archiveURL else { return }
-        Workflow.showExtractDialog(archive: url, info: info, entries: nil, title: "全部解压",
+        Workflow.showExtractDialog(archive: url, info: info, entries: nil, title: L("全部解压"),
                                    window: window, knownPassword: archivePassword) { [weak self] pw in
             self?.archivePassword = pw
         }
@@ -871,7 +877,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
-        panel.prompt = "添加"
+        panel.prompt = L("添加")
         panel.message = "请选择需要添加的文件"
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
 
@@ -912,7 +918,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         guard !nodes.isEmpty else { return }
         let paths = realEntryPaths(for: nodes)
         guard !paths.isEmpty else { return }
-        guard Dialogs.confirm("确定删除所选条目？", message: "选择的文件将会从压缩包中删除，且不可恢复，是否确定删除？", okTitle: "删除", destructive: true) else { return }
+        guard Dialogs.confirm("确定删除所选条目？", message: "选择的文件将会从压缩包中删除，且不可恢复，是否确定删除？", okTitle: L("删除"), destructive: true) else { return }
         performDelete(archive: url, paths: paths)
     }
 
@@ -923,7 +929,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
             Dialogs.alert("没有可清理的文件", message: "压缩包内没有发现系统隐藏文件（__MACOSX、.DS_Store、._* 等）。", style: .informational, window: window)
             return
         }
-        guard Dialogs.confirm("确定清理系统隐藏文件？", message: "将从压缩包中删除 \(junk.count) 个系统隐藏条目，且不可恢复。", okTitle: "清理", destructive: true) else { return }
+        guard Dialogs.confirm("确定清理系统隐藏文件？", message: "将从压缩包中删除 \(junk.count) 个系统隐藏条目，且不可恢复。", okTitle: L("清理"), destructive: true) else { return }
         performDelete(archive: url, paths: junk)
     }
 

@@ -1,6 +1,7 @@
 import AppKit
 
 /// 通用提示/输入对话框。
+@MainActor
 enum Dialogs {
     /// 通用提示。传入普通窗口时以窗口 sheet 呈现；未传窗口或目标本身是 sheet/已挂 sheet 时用应用模态，
     /// 避免在现有 sheet 上嵌套 sheet（macOS 对嵌套 sheet 支持有限，会排队或出现层级异常）。
@@ -9,7 +10,7 @@ enum Dialogs {
         alert.messageText = title
         alert.informativeText = message
         alert.alertStyle = style
-        alert.addButton(withTitle: "好")
+        alert.addButton(withTitle: L("好"))
         if let window, !window.isSheet, window.attachedSheet == nil {
             alert.beginSheetModal(for: window, completionHandler: nil)
         } else {
@@ -17,7 +18,7 @@ enum Dialogs {
         }
     }
 
-    static func confirm(_ title: String, message: String = "", okTitle: String = "确定", cancelTitle: String = "取消", destructive: Bool = false) -> Bool {
+    static func confirm(_ title: String, message: String = "", okTitle: String = L("确定"), cancelTitle: String = L("取消"), destructive: Bool = false) -> Bool {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
@@ -32,8 +33,8 @@ enum Dialogs {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: "确定")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L("确定"))
+        alert.addButton(withTitle: L("取消"))
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
         field.stringValue = initial
         field.placeholderString = placeholder
@@ -49,8 +50,8 @@ enum Dialogs {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: "确定")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L("确定"))
+        alert.addButton(withTitle: L("取消"))
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: showRemember ? 66 : 28))
         let field = NSSecureTextField(frame: NSRect(x: 0, y: showRemember ? 40 : 2, width: 280, height: 24))
         field.stringValue = initial
@@ -80,8 +81,8 @@ enum Dialogs {
         let alert = NSAlert()
         alert.messageText = "自定义排除规则"
         alert.informativeText = "每行一个模式，支持 * 和 ? 通配符；对任意层级的文件和文件夹递归生效。例如：__MACOSX、.DS_Store、._*、node_modules、*.log"
-        alert.addButton(withTitle: "确定")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L("确定"))
+        alert.addButton(withTitle: L("取消"))
         let helper = ExcludeRulesPromptHelper(patterns: initial)
         alert.accessoryView = helper.view
         alert.window.initialFirstResponder = helper.editor.textView

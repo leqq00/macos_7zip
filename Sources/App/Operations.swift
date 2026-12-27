@@ -1,68 +1,89 @@
 import AppKit
 
-/// 后台执行压缩/解压并驱动浮动进度面板。
+/// 压缩/解压任务调度器（主 Actor 隔离）。
+/// - 任务串行执行：`active` 运行，`pending` 排队；
+/// - 取消当前操作时终止当前 7zz 进程，并丢弃尚未开始的排队任务（不再触发它们的完成回调，避免继续链式排队）；
+/// - 真实的子进程执行在串行 worker 队列，进度与收尾通过 `Task { @MainActor }` 回到主线程。
+@MainActor
 final class OperationRunner {
     static let shared = OperationRunner()
-    private let panel = ProgressPanelController()
-    private let lock = NSLock()
-    private var activeProcess: Process?
-    private var runningCount = 0
-    private var escMonitor: Any?
-    /// 压缩/解压任务串行队列：进度面板与取消目标只有一份，多个任务并发会互相覆盖状态
-    private let queue = DispatchQueue(label: "7zipgui.operations", qos: .userInitiated)
 
-    init() {
-        panel.onCancel = { [weak self] in self?.cancelActive() }
-        // 主窗口为焦点窗口时 Esc 也能取消当前操作（对话框 / 模态面板的 Esc 不拦截）
-        escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
-            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            guard event.keyCode == 53, mods.isEmpty else { return event }
-            if NSApp.modalWindow != nil || NSApp.keyWindow?.sheetParent != nil { return event }
-            guard WindowManager.shared.keyArchiveController != nil || NSApp.keyWindow == nil else { return event }
-            guard self.isRunning else { return event }
-            self.cancelActive()
-            return nil
+    private let panel = ProgressPanelController()
+    private let worker = DispatchQueue(label: "7zipgui.operations", qos: .userInitiated)
+    private var pending: [OperationRequest] = []
+    private var active: OperationRequest?
+    private var escMonitor: Any?
+
+    /// 线程安全的取消令牌：关联当前 7zz 进程；取消后新注册的进程立即被终止。
+    final class OperationToken: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cancelled = false
+        private var process: Process?
+
+        var isCancelled: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return cancelled
+        }
+
+        func setProcess(_ p: Process) {
+            lock.lock()
+            if cancelled {
+                lock.unlock()
+                if p.isRunning { p.terminate() }
+                return
+            }
+            process = p
+            lock.unlock()
+        }
+
+        func clearProcess() {
+            lock.lock()
+            process = nil
+            lock.unlock()
+        }
+
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            let p = process
+            process = nil
+            lock.unlock()
+            if let p, p.isRunning { p.terminate() }
         }
     }
 
-    deinit {
-        if let escMonitor { NSEvent.removeMonitor(escMonitor) }
+    /// 跨并发边界传递的任务描述：闭包只在主线程创建与收尾，`work` 只在串行 worker 执行。
+    final class OperationRequest: @unchecked Sendable {
+        let title: String
+        let totalBytes: Int64
+        let affectedArchive: URL?
+        let token = OperationToken()
+        let work: (ProgressReporter, @escaping (Process) -> Void) throws -> Void
+        let onSuccess: () -> Void
+        let completion: ((Result<Void, Error>) -> Void)?
+
+        init(title: String, totalBytes: Int64, affectedArchive: URL?,
+             work: @escaping (ProgressReporter, @escaping (Process) -> Void) throws -> Void,
+             onSuccess: @escaping () -> Void,
+             completion: ((Result<Void, Error>) -> Void)?) {
+            self.title = title
+            self.totalBytes = totalBytes
+            self.affectedArchive = affectedArchive
+            self.work = work
+            self.onSuccess = onSuccess
+            self.completion = completion
+        }
     }
 
-    /// 是否有压缩/解压任务正在执行（线程安全，主线程菜单验证使用）。
-    var isRunning: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return runningCount > 0
-    }
-
-    private func setProcess(_ p: Process) {
-        lock.lock()
-        activeProcess = p
-        lock.unlock()
-    }
-
-    private func clearProcess() {
-        lock.lock()
-        activeProcess = nil
-        lock.unlock()
-    }
-
-    func cancelActive() {
-        lock.lock()
-        let p = activeProcess
-        lock.unlock()
-        if let p, p.isRunning { p.terminate() }
-    }
-
-    /// 节流地把进度推到主线程面板。
-    private final class ProgressReporter {
-        let panel: ProgressPanelController
-        let total: Int64
-        let start = Date()
-        var lastPost = Date.distantPast
-        var lastPercent: Double = -1
+    /// 进度节流器：可在 7zz 输出读取线程调用；只用锁同步节流状态，UI 更新经 `Task { @MainActor }`。
+    final class ProgressReporter: @unchecked Sendable {
+        private let panel: ProgressPanelController
+        private let total: Int64
+        private let start = Date()
+        private let lock = NSLock()
+        private var lastPost = Date.distantPast
+        private var lastPercent: Double = -1
 
         init(panel: ProgressPanelController, total: Int64) {
             self.panel = panel
@@ -72,11 +93,16 @@ final class OperationRunner {
         func report(_ update: ProgressUpdate) {
             guard let pct = update.percent else { return }
             let now = Date()
+            lock.lock()
             let isFinal = pct >= 100 && lastPercent < 100
             // 统一按 80ms 节流；仅 100% 完成帧额外放行一次，避免 99.5% 附近高频刷新主线程。
-            if now.timeIntervalSince(lastPost) < 0.08 && !isFinal { return }
+            if now.timeIntervalSince(lastPost) < 0.08 && !isFinal {
+                lock.unlock()
+                return
+            }
             lastPost = now
             lastPercent = pct
+            lock.unlock()
             let elapsed = now.timeIntervalSince(start)
             var detail: String
             if total > 0 {
@@ -91,45 +117,104 @@ final class OperationRunner {
             } else {
                 detail = "已完成 \(Int(pct))%"
             }
-            DispatchQueue.main.async { [panel] in
+            Task { @MainActor [panel] in
                 panel.update(percent: pct, detail: detail)
             }
         }
     }
 
-    /// 压缩/解压共用的执行骨架：串行排队 → 显示进度面板 → 后台执行 → 主线程收尾（隐藏面板、成功动作、发通知、回调）。
-    /// `affectedArchive` 非 nil 且操作成功时，才在主线程发出 `.archivesDidChange`（object 为对应压缩包 URL）。
-    private func run(title: String, totalBytes: Int64, affectedArchive: URL? = nil,
-                     work: @escaping (_ reporter: ProgressReporter, _ register: @escaping (Process) -> Void) throws -> Void,
-                     onSuccess: @escaping () -> Void,
-                     completion: ((Result<Void, Error>) -> Void)?) {
-        queue.async {
-            self.lock.lock()
-            self.runningCount += 1
-            self.lock.unlock()
-            DispatchQueue.main.async { self.panel.show(title: title) }
-            let reporter = ProgressReporter(panel: self.panel, total: totalBytes)
-            let result: Result<Void, Error>
-            do {
-                let register: (Process) -> Void = { p in self.setProcess(p) }
-                try work(reporter, register)
-                result = .success(())
-            } catch {
-                result = .failure(error)
-            }
-            self.clearProcess()
-            self.lock.lock()
-            self.runningCount -= 1
-            self.lock.unlock()
-            DispatchQueue.main.async {
-                self.panel.hide()
-                if case .success = result {
-                    onSuccess()
-                    if let affectedArchive {
-                        NotificationCenter.default.post(name: .archivesDidChange, object: affectedArchive)
-                    }
+    init() {
+        panel.onCancel = { [weak self] in
+            MainActor.assumeIsolated { self?.cancelActive() }
+        }
+        // 主窗口为焦点窗口时 Esc 也能取消当前操作（对话框 / 模态面板的 Esc 不拦截）
+        let handler: @MainActor (NSEvent) -> NSEvent? = { [weak self] event in
+            guard let self else { return event }
+            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard event.keyCode == 53, mods.isEmpty else { return event }
+            if NSApp.modalWindow != nil || NSApp.keyWindow?.sheetParent != nil { return event }
+            guard WindowManager.shared.keyArchiveController != nil || NSApp.keyWindow == nil else { return event }
+            guard self.isRunning else { return event }
+            self.cancelActive()
+            return nil
+        }
+        escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown,
+                                                      handler: { handler($0) })
+    }
+
+    /// 是否有任务正在运行或排队（主线程菜单验证使用）。
+    var isRunning: Bool { active != nil || !pending.isEmpty }
+
+    /// 取消当前操作并丢弃尚未开始的排队任务。
+    func cancelActive() {
+        pending.removeAll()
+        if let active {
+            active.token.cancel()
+        } else {
+            panel.hide()
+        }
+    }
+
+    func enqueue(title: String, totalBytes: Int64, affectedArchive: URL?,
+                         work: @escaping (ProgressReporter, @escaping (Process) -> Void) throws -> Void,
+                         onSuccess: @escaping () -> Void,
+                         completion: ((Result<Void, Error>) -> Void)?) {
+        pending.append(OperationRequest(title: title, totalBytes: totalBytes, affectedArchive: affectedArchive,
+                                        work: work, onSuccess: onSuccess, completion: completion))
+        if active == nil { startNext() }
+    }
+
+    private func startNext() {
+        guard active == nil, !pending.isEmpty else { return }
+        let request = pending.removeFirst()
+        active = request
+        panel.show(title: request.title)
+        let reporter = ProgressReporter(panel: panel, total: request.totalBytes)
+        worker.async { [weak self] in
+            let register: (Process) -> Void = { p in request.token.setProcess(p) }
+            var result: Result<Void, Error>
+            if request.token.isCancelled {
+                result = .failure(SevenZipError.cancelled)
+            } else {
+                do {
+                    try request.work(reporter, register)
+                    result = .success(())
+                } catch {
+                    result = .failure(error)
                 }
-                completion?(result)
+            }
+            request.token.clearProcess()
+            if request.token.isCancelled, case .success = result {
+                result = .failure(SevenZipError.cancelled)
+            }
+            Task { @MainActor [weak self] in
+                self?.finish(request, result: result)
+            }
+        }
+    }
+
+    private func finish(_ request: OperationRequest, result rawResult: Result<Void, Error>) {
+        active = nil
+        var result = rawResult
+        if request.token.isCancelled, case .success = result {
+            result = .failure(SevenZipError.cancelled)
+        }
+        switch result {
+        case .success:
+            request.onSuccess()
+            if let affected = request.affectedArchive {
+                NotificationCenter.default.post(name: .archivesDidChange, object: affected)
+            }
+        case .failure:
+            break
+        }
+        request.completion?(result)
+        // completion 可能同步启动下一个任务（例如「分别打包」链式回调）；此时 active 已非 nil，不能再隐藏面板。
+        if active == nil {
+            if !pending.isEmpty {
+                startNext()
+            } else {
+                panel.hide()
             }
         }
     }
@@ -137,7 +222,7 @@ final class OperationRunner {
     func extract(archive: URL, entries: [String]?, destination: URL, overwrite: OverwriteMode, password: String?,
                  title: String, totalBytes: Int64, deleteArchive: Bool, openFolder: Bool,
                  completion: ((Result<Void, Error>) -> Void)? = nil) {
-        run(title: title, totalBytes: totalBytes, affectedArchive: deleteArchive ? archive : nil, work: { reporter, register in
+        enqueue(title: title, totalBytes: totalBytes, affectedArchive: deleteArchive ? archive : nil, work: { reporter, register in
             try SevenZip.shared.extract(archive: archive, entries: entries, to: destination, password: password,
                                         overwrite: overwrite, onProgress: { reporter.report($0) }, register: register)
             // 删除原压缩包放到后台队列执行，避免大文件/网络卷场景阻塞主线程。
@@ -149,7 +234,7 @@ final class OperationRunner {
 
     func compress(archive: URL, sources: [URL], options: CompressionOptions, title: String, totalBytes: Int64,
                   deleteOriginals: Bool, openFolder: Bool, completion: ((Result<Void, Error>) -> Void)? = nil) {
-        run(title: title, totalBytes: totalBytes, affectedArchive: archive, work: { reporter, register in
+        enqueue(title: title, totalBytes: totalBytes, affectedArchive: archive, work: { reporter, register in
             try SevenZip.shared.add(archive: archive, sources: sources, options: options,
                                     onProgress: { reporter.report($0) }, register: register)
             if deleteOriginals {
@@ -165,16 +250,61 @@ final class OperationRunner {
     }
 }
 
-/// 高层业务流程（密码解析、对话框、进度面板的组合）。
+/// 高层业务流程（密码解析、对话框、进度面板的组合），主 Actor 隔离。
+/// 通过 `dependencies` 可注入 7zz 列表/校验与密码交互，便于自动化测试密码候选与弹窗重试分支。
+@MainActor
 enum Workflow {
+    struct Dependencies {
+        var list: (URL, String?, ((Int) -> Void)?) throws -> ArchiveInfo
+        var test: (URL, String?) -> Bool
+        var passwordCandidates: () -> [String]
+        var autoSavePasswords: () -> Bool
+        var promptPassword: (String, String) -> (password: String, remember: Bool)?
+        var rememberPassword: (String) -> Void
+    }
+
+    static var dependencies = Dependencies(
+        list: { archive, password, onProgress in
+            try SevenZip.shared.list(archive: archive, password: password, onProgress: onProgress)
+        },
+        test: { archive, password in SevenZip.shared.test(archive: archive, password: password) },
+        passwordCandidates: {
+            let settings = SettingsStore.shared.settings
+            return settings.autoTryPasswords ? settings.decompressPasswords : []
+        },
+        autoSavePasswords: { SettingsStore.shared.settings.autoSavePasswords },
+        promptPassword: { title, message in
+            Dialogs.promptPassword(title: title, message: message, initial: "", showRemember: true, remember: true)
+        },
+        rememberPassword: { SettingsStore.shared.rememberDecompressPassword($0) }
+    )
+
+    static func resetDependencies() {
+        dependencies = Dependencies(
+            list: { archive, password, onProgress in
+                try SevenZip.shared.list(archive: archive, password: password, onProgress: onProgress)
+            },
+            test: { archive, password in SevenZip.shared.test(archive: archive, password: password) },
+            passwordCandidates: {
+                let settings = SettingsStore.shared.settings
+                return settings.autoTryPasswords ? settings.decompressPasswords : []
+            },
+            autoSavePasswords: { SettingsStore.shared.settings.autoSavePasswords },
+            promptPassword: { title, message in
+                Dialogs.promptPassword(title: title, message: message, initial: "", showRemember: true, remember: true)
+            },
+            rememberPassword: { SettingsStore.shared.rememberDecompressPassword($0) }
+        )
+    }
+
     private static var sheetKey: UInt8 = 0
 
-    static func isCancelled(_ error: Error) -> Bool {
+    nonisolated static func isCancelled(_ error: Error) -> Bool {
         if case SevenZipError.cancelled = error { return true }
         return false
     }
 
-    static func totalSize(of urls: [URL]) -> Int64 {
+    nonisolated static func totalSize(of urls: [URL]) -> Int64 {
         let fm = FileManager.default
         var total: Int64 = 0
         for url in urls {
@@ -194,107 +324,74 @@ enum Workflow {
         return total
     }
 
-    // MARK: - 密码交互
+    // MARK: - 密码交互（async/await 结构化流程）
 
-    /// 反复弹窗要求输入密码，直到 `verify` 通过或用户取消。
-    /// `verify` 在后台队列执行，通过 `done` 回传校验结果；成功后在主线程自动记住密码并回调。
+    /// 反复弹窗要求输入密码，直到 `verify` 通过或用户取消；校验在后台队列执行。
     private static func promptValidPassword<Value>(archive: URL, title: String,
-                                                   verify: @escaping (String, @escaping (Result<Value, Error>) -> Void) -> Void,
-                                                   completion: @escaping (Result<(Value, String), Error>) -> Void) {
+                                                   verify: @escaping (String) async -> Result<Value, Error>) async -> Result<(Value, String), Error> {
         var wrong = false
-        func ask() {
+        while true {
             let message = wrong ? "密码错误，请重新输入。" : "「\(archive.lastPathComponent)」已加密，请输入密码。"
-            guard let entered = Dialogs.promptPassword(title: title, message: message,
-                                                       initial: "", showRemember: true, remember: true) else {
-                completion(.failure(SevenZipError.cancelled))
-                return
+            guard let entered = dependencies.promptPassword(title, message) else {
+                return .failure(SevenZipError.cancelled)
             }
-            DispatchQueue.global(qos: .userInitiated).async {
-                verify(entered.password) { result in
-                    DispatchQueue.main.async {
-                        switch result {
-                        case .success(let value):
-                            if entered.remember && SettingsStore.shared.settings.autoSavePasswords {
-                                SettingsStore.shared.rememberDecompressPassword(entered.password)
-                            }
-                            completion(.success((value, entered.password)))
-                        case .failure(SevenZipError.passwordRequired):
-                            wrong = true
-                            ask()
-                        case .failure(let error):
-                            completion(.failure(error))
-                        }
-                    }
+            let result = await verify(entered.password)
+            switch result {
+            case .success(let value):
+                if entered.remember && dependencies.autoSavePasswords() {
+                    dependencies.rememberPassword(entered.password)
                 }
+                return .success((value, entered.password))
+            case .failure(SevenZipError.passwordRequired):
+                wrong = true
+            case .failure(let error):
+                return .failure(error)
             }
         }
-        ask()
+    }
+
+    /// 统一密码流程：先在后台逐个校验密码本候选，全部失败再弹窗循环校验。
+    private static func findPasswordOrPrompt<Value>(archive: URL, title: String, candidates: [String],
+                                                    verify: @escaping (String) async -> Result<Value, Error>) async -> Result<(Value, String), Error> {
+        for pw in candidates {
+            if case .success(let value) = await verify(pw) {
+                return .success((value, pw))
+            }
+        }
+        return await promptValidPassword(archive: archive, title: title, verify: verify)
     }
 
     // MARK: - 打开压缩包（含密码）
 
-    static func openArchive(at url: URL, window: NSWindow?, completion: @escaping (Result<(ArchiveInfo, String?), Error>) -> Void) {
+    static func openArchive(at url: URL, window: NSWindow?, onProgress: ((Int) -> Void)? = nil,
+                            completion: @escaping (Result<(ArchiveInfo, String?), Error>) -> Void) {
+        Task { @MainActor in
+            let result = await openArchiveResult(at: url, onProgress: onProgress)
+            completion(result)
+        }
+    }
+
+    /// async 版本：供打开压缩包流程与自动化测试直接 await。
+    static func openArchiveResult(at url: URL, onProgress: ((Int) -> Void)? = nil) async -> Result<(ArchiveInfo, String?), Error> {
         guard FileManager.default.fileExists(atPath: url.path) else {
-            completion(.failure(SevenZipError.failed(code: -1, message: "文件不存在：\(url.path)")))
-            return
+            return .failure(SevenZipError.failed(code: -1, message: "文件不存在：\(url.path)"))
         }
-        runInBackground({ try SevenZip.shared.list(archive: url) }) { result in
-            switch result {
-            case .success(let info):
-                completion(.success((info, nil)))
-            case .failure(SevenZipError.passwordRequired):
-                tryPasswordBookOrPrompt(url: url, title: "请输入压缩文件的密码",
-                                        verify: { password, done in
-                                            do { done(.success(try SevenZip.shared.list(archive: url, password: password))) }
-                                            catch { done(.failure(error)) }
-                                        },
-                                        completion: { result in
-                                            switch result {
-                                            case .success(let (info, pw)): completion(.success((info, pw)))
-                                            case .failure(let error): completion(.failure(error))
-                                            }
-                                        })
-            case .failure(let error):
-                completion(.failure(error))
+        let list = dependencies.list
+        let initial = await runInBackgroundResult { try list(url, nil, onProgress) }
+        switch initial {
+        case .success(let info):
+            return .success((info, nil))
+        case .failure(let error):
+            guard case SevenZipError.passwordRequired = error else { return .failure(error) }
+            let candidates = dependencies.passwordCandidates()
+            let passwordResult = await findPasswordOrPrompt(archive: url, title: "请输入压缩文件的密码", candidates: candidates) { password in
+                await runInBackgroundResult { try list(url, password, onProgress) }
+            }
+            switch passwordResult {
+            case .success(let (info, pw)): return .success((info, pw))
+            case .failure(let error): return .failure(error)
             }
         }
-    }
-
-    /// 统一密码流程：先在后台逐个尝试密码本，全部失败再回主线程弹窗循环校验。
-    private static func tryPasswordBookOrPrompt<Value>(url: URL, title: String,
-                                                       verify: @escaping (String, @escaping (Result<Value, Error>) -> Void) -> Void,
-                                                       completion: @escaping (Result<(Value, String), Error>) -> Void) {
-        let settings = SettingsStore.shared.settings
-        let candidates = settings.autoTryPasswords ? settings.decompressPasswords : []
-        DispatchQueue.global(qos: .userInitiated).async {
-            for pw in candidates {
-                if let value = try? listWithPassword(verify, password: pw) {
-                    DispatchQueue.main.async { completion(.success((value, pw))) }
-                    return
-                }
-            }
-            DispatchQueue.main.async {
-                promptValidPassword(archive: url, title: title, verify: verify) { result in
-                    switch result {
-                    case .success(let (value, password)): completion(.success((value, password)))
-                    case .failure(let error): completion(.failure(error))
-                    }
-                }
-            }
-        }
-    }
-
-    /// 在后台队列同步执行一次密码校验（把回调式 verify 包装成同步结果）。
-    private static func listWithPassword<Value>(_ verify: @escaping (String, @escaping (Result<Value, Error>) -> Void) -> Void,
-                                                password: String) throws -> Value {
-        let semaphore = DispatchSemaphore(value: 0)
-        var outcome: Result<Value, Error>!
-        verify(password) { result in
-            outcome = result
-            semaphore.signal()
-        }
-        semaphore.wait()
-        return try outcome.get()
     }
 
     // MARK: - 解压
@@ -316,8 +413,8 @@ enum Workflow {
     }
 
     /// 仅当所选条目本身（或所选目录的后代）包含加密内容时才需要密码。
-    /// 混合加密的 zip 中提取未加密文件时不再被要求输入密码。
-    static func selectionNeedsPassword(info: ArchiveInfo, entries: [String]?) -> Bool {
+    /// 混合加密的 zip 中解压未加密文件时不再被要求输入密码。
+    nonisolated static func selectionNeedsPassword(info: ArchiveInfo, entries: [String]?) -> Bool {
         guard info.hasEncryptedEntries else { return false }
         guard let entries, !entries.isEmpty else { return true }
         return info.allNodes.contains { node in
@@ -334,7 +431,7 @@ enum Workflow {
             if let password, password != knownPassword { onPasswordFound?(password) }
             let title: String
             if let entries, !entries.isEmpty {
-                title = entries.count == 1 ? "正在提取「\((entries[0] as NSString).lastPathComponent)」" : "正在提取 \(entries.count) 个项目"
+                title = entries.count == 1 ? "正在解压「\((entries[0] as NSString).lastPathComponent)」" : "正在解压 \(entries.count) 个项目"
             } else {
                 title = "正在解压「\(archive.lastPathComponent)」"
             }
@@ -360,17 +457,20 @@ enum Workflow {
         let needsPassword = info.map { selectionNeedsPassword(info: $0, entries: entries) } ?? false
         guard needsPassword else { proceed(nil); return }
         if let knownPassword, !knownPassword.isEmpty { proceed(knownPassword); return }
-        tryPasswordBookOrPrompt(url: archive, title: "请输入压缩文件的密码",
-                                verify: { password, done in
-                                    done(SevenZip.shared.test(archive: archive, password: password)
-                                         ? .success(()) : .failure(SevenZipError.passwordRequired))
-                                },
-                                completion: { result in
-                                    switch result {
-                                    case .success(let (_, password)): proceed(password)
-                                    case .failure(let error): completion?(.failure(error))
-                                    }
-                                })
+        Task { @MainActor in
+            let candidates = dependencies.passwordCandidates()
+            let test = dependencies.test
+            let result = await findPasswordOrPrompt(archive: archive, title: "请输入压缩文件的密码", candidates: candidates) { password in
+                await runInBackgroundResult { () -> Result<Void, Error> in
+                    if test(archive, password) { return .success(()) }
+                    return .failure(SevenZipError.passwordRequired)
+                }
+            }
+            switch result {
+            case .success(let (_, password)): proceed(password)
+            case .failure(let error): completion?(.failure(error))
+            }
+        }
     }
 
     // MARK: - 压缩

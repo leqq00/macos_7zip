@@ -1,7 +1,7 @@
 import Foundation
 
 /// 一次进度更新。
-struct ProgressUpdate {
+struct ProgressUpdate: Sendable {
     var percent: Double?
     var currentFile: String?
 }
