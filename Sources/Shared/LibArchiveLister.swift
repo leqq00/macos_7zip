@@ -45,8 +45,7 @@ enum LibArchiveLister {
         laSupportFilterAll(handle)
         let lowerName = archive.lastPathComponent.lowercased()
         let isWrappedTar = ArchiveNaming.isWrappedTarFile(archive)
-        let singleCompressedSuffixes = [".gz", ".bz2", ".xz", ".zst", ".lzma", ".z"]
-        let isSingleCompressed = !isWrappedTar && singleCompressedSuffixes.contains { lowerName.hasSuffix($0) }
+        let isSingleCompressed = !isWrappedTar && ArchiveNaming.singleCompressedSuffixes.contains { lowerName.hasSuffix($0) }
         if isSingleCompressed {
             // 单文件压缩（如 a.txt.gz）：只注册 raw，避免内容被误判为 mtree 等文本格式
             laSupportFormatRaw(handle)

@@ -27,6 +27,7 @@ final class PreviewPaneView: NSView {
         eyeButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "显示或隐藏预览")
         eyeButton.contentTintColor = .secondaryLabelColor
         eyeButton.toolTip = "显示或隐藏预览面板（\(Shortcuts.togglePreview.display)）"
+        eyeButton.setAccessibilityLabel("显示或隐藏预览面板")
         eyeButton.target = self
         eyeButton.action = #selector(eyeClicked)
         addSubview(eyeButton)
@@ -162,7 +163,6 @@ final class PreviewPaneView: NSView {
     func showInfo(node: ArchiveNode) {
         hideAllContent()
         let icon = fileIcon(forExtension: (node.name as NSString).pathExtension.lowercased())
-        icon.size = NSSize(width: 96, height: 96)
         infoIcon.image = icon
         infoIcon.isHidden = false
         infoName.stringValue = node.name

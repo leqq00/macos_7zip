@@ -2,6 +2,10 @@ import Foundation
 
 /// 应用设置（含解压/压缩密码本），保存在 ~/Library/Application Support/7ZipGUI/settings.json。
 struct AppSettings: Codable {
+    static let currentSchemaVersion = 1
+
+    /// 设置文件结构版本，用于后续字段迁移与兼容判断。
+    var schemaVersion: Int = AppSettings.currentSchemaVersion
     var openFolderAfterExtract: Bool = false
     var deleteArchiveAfterExtract: Bool = false
     var openFolderAfterCompress: Bool = false
@@ -28,6 +32,7 @@ struct AppSettings: Codable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
         openFolderAfterExtract = try c.decodeIfPresent(Bool.self, forKey: .openFolderAfterExtract) ?? false
         deleteArchiveAfterExtract = try c.decodeIfPresent(Bool.self, forKey: .deleteArchiveAfterExtract) ?? false
         openFolderAfterCompress = try c.decodeIfPresent(Bool.self, forKey: .openFolderAfterCompress) ?? false
@@ -65,38 +70,128 @@ extension AppSettings {
 final class SettingsStore {
     static let shared = SettingsStore()
     static let didChangeNotification = Notification.Name("SettingsStoreDidChange")
+    /// 写盘失败时在主线程发出，AppDelegate 据此提示用户（只提示一次）。
+    static let saveFailedNotification = Notification.Name("SettingsStoreSaveFailedNotification")
+    /// 设置写盘防抖间隔：排除规则编辑器等高频输入不再每次按键都同步写盘。
+    static let saveDebounceInterval: TimeInterval = 0.25
 
     private(set) var settings: AppSettings
-    private let fileURL: URL
+    let fileURL: URL
+    private let ioQueue = DispatchQueue(label: "7zipgui.settings-io", qos: .utility)
+    private var pendingSave: DispatchWorkItem?
+    private let errorLock = NSLock()
+    private var _lastSaveError: String?
+    private var hasReportedSaveError = false
+    private(set) var loadWarning: String?
 
-    private init() {
+    private static var defaultFileURL: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        let dir = support.appendingPathComponent("7ZipGUI", isDirectory: true)
-        fileURL = dir.appendingPathComponent("settings.json")
-        if let data = try? Data(contentsOf: fileURL),
-           let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) {
-            settings = decoded
-        } else {
+        return support.appendingPathComponent("7ZipGUI", isDirectory: true).appendingPathComponent("settings.json")
+    }
+
+    private convenience init() {
+        self.init(fileURL: SettingsStore.defaultFileURL)
+    }
+
+    /// 可注入路径的初始化器，供测试在临时目录验证损坏恢复 / 兼容解码 / 写盘行为。
+    init(fileURL: URL) {
+        self.fileURL = fileURL
+        settings = AppSettings()
+        load()
+    }
+
+    private func load() {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: fileURL.path) else { return }
+        do {
+            let data = try Data(contentsOf: fileURL)
+            settings = try JSONDecoder().decode(AppSettings.self, from: data)
+            settings.schemaVersion = max(settings.schemaVersion, AppSettings.currentSchemaVersion)
+        } catch {
+            // 不静默丢弃：先把损坏文件备份出来，再使用默认设置，并在启动后提示用户。
+            let backupURL = corruptBackupURL()
+            try? fm.copyItem(at: fileURL, to: backupURL)
+            loadWarning = "无法读取设置文件（\(error.localizedDescription)）。已备份原文件到 \(backupURL.lastPathComponent)，本次使用默认设置。"
             settings = AppSettings()
         }
     }
 
-    func update(_ mutate: (inout AppSettings) -> Void) {
-        mutate(&settings)
-        save()
-        NotificationCenter.default.post(name: SettingsStore.didChangeNotification, object: nil)
+    private func corruptBackupURL() -> URL {
+        let dir = fileURL.deletingLastPathComponent()
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let base = "\(fileURL.deletingPathExtension().lastPathComponent).corrupt-\(formatter.string(from: Date()))"
+        var candidate = dir.appendingPathComponent(base + ".json")
+        var i = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = dir.appendingPathComponent("\(base)-\(i).json")
+            i += 1
+        }
+        return candidate
     }
 
-    private func save() {
-        let dir = fileURL.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o700])
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(settings) else { return }
-        try? data.write(to: fileURL, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+    func consumeLoadWarning() -> String? {
+        defer { loadWarning = nil }
+        return loadWarning
+    }
+
+    var lastSaveError: String? {
+        errorLock.lock()
+        defer { errorLock.unlock() }
+        return _lastSaveError
+    }
+
+    /// 修改设置：内存立即生效并通知界面，写盘按防抖异步执行。
+    func update(_ mutate: (inout AppSettings) -> Void) {
+        mutate(&settings)
+        NotificationCenter.default.post(name: SettingsStore.didChangeNotification, object: self)
+        pendingSave?.cancel()
+        let snapshot = settings
+        let work = DispatchWorkItem { [weak self] in
+            self?.ioQueue.async { self?.write(snapshot) }
+        }
+        pendingSave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + SettingsStore.saveDebounceInterval, execute: work)
+    }
+
+    /// 立即同步写盘（退出前 / 测试 / 关键设置保存后调用）。
+    func flush() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        let snapshot = settings
+        ioQueue.sync { self.write(snapshot) }
+    }
+
+    private func write(_ snapshot: AppSettings) {
+        do {
+            let dir = fileURL.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(snapshot)
+            try data.write(to: fileURL, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+            errorLock.lock()
+            _lastSaveError = nil
+            hasReportedSaveError = false
+            errorLock.unlock()
+        } catch {
+            let message = error.localizedDescription
+            errorLock.lock()
+            _lastSaveError = message
+            let shouldReport = !hasReportedSaveError
+            hasReportedSaveError = true
+            errorLock.unlock()
+            if shouldReport {
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: SettingsStore.saveFailedNotification,
+                                                    object: self, userInfo: ["message": message])
+                }
+            }
+        }
     }
 
     /// 把密码加入解压密码本（去重）。
@@ -122,5 +217,6 @@ final class SettingsStore {
 
 extension Notification.Name {
     /// 压缩包内容或磁盘上的压缩包发生变化，打开的窗口需要刷新。
+    /// object 为发生变化的压缩包 URL；userInfo["origin"] 标记发起变更的窗口，userInfo["selectPaths"] 为其期望恢复选中的路径。
     static let archivesDidChange = Notification.Name("archivesDidChange")
 }

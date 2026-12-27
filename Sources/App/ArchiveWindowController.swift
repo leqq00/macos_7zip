@@ -12,14 +12,35 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
     private(set) var filter: ArchiveFilter = .all
     private(set) var sortColumn = "name"
     private(set) var sortAscending = true
-    private var displayRoots: [DisplayNode] = []
-    private var gridItems: [ArchiveNode] = []
-    private var expandedPaths: Set<String> = []
+    var displayRoots: [DisplayNode] = []
+    var gridItems: [ArchiveNode] = []
+    var expandedPaths: Set<String> = []
     private var previewShown = true
     private var previewGeneration = 0
+    private var previewWorkItem: DispatchWorkItem?
+    private let previewProcess = PreviewProcessBox()
+    private var loadGeneration = 0
     private var didSetInitialSplit = false
-    private var viewMode: ViewMode = .list
+    var viewMode: ViewMode = .list
     private var observers: [NSObjectProtocol] = []
+
+    /// 线程安全地保存/取消当前预览进程（extractData 的 register 在后台线程回调）。
+    private final class PreviewProcessBox {
+        private let lock = NSLock()
+        private var process: Process?
+        func set(_ p: Process) {
+            lock.lock()
+            process = p
+            lock.unlock()
+        }
+        func cancel() {
+            lock.lock()
+            let p = process
+            process = nil
+            lock.unlock()
+            if let p, p.isRunning { p.terminate() }
+        }
+    }
 
     enum ViewMode { case list, grid }
 
@@ -56,8 +77,8 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         super.init(window: win)
         win.delegate = self
         setupUI()
-        observers.append(NotificationCenter.default.addObserver(forName: .archivesDidChange, object: nil, queue: .main) { [weak self] _ in
-            self?.handleArchivesDidChange()
+        observers.append(NotificationCenter.default.addObserver(forName: .archivesDidChange, object: nil, queue: .main) { [weak self] note in
+            self?.handleArchivesDidChange(note)
         })
     }
 
@@ -378,11 +399,13 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
 
     func loadArchive(_ url: URL) {
         let target = url.standardizedFileURL
+        loadGeneration &+= 1
+        let generation = loadGeneration
         loadingArchive = true
         window?.title = target.lastPathComponent
         toolbarView.titleLabel.stringValue = "正在打开…"
         Workflow.openArchive(at: target, window: window) { [weak self] result in
-            guard let self else { return }
+            guard let self, self.loadGeneration == generation else { return }
             self.loadingArchive = false
             switch result {
             case .success(let (info, password)):
@@ -437,6 +460,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
     }
 
     private func resetToWelcome() {
+        cancelPreviewWork()
         archiveURL = nil
         archiveInfo = nil
         archivePassword = nil
@@ -457,9 +481,17 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         focusWelcome()
     }
 
-    private func handleArchivesDidChange() {
-        guard archiveURL != nil, !loadingArchive, window?.isVisible == true else { return }
-        refreshArchive(selecting: Set(selectedNodes().map(\.path)))
+    private func handleArchivesDidChange(_ notification: Notification) {
+        guard let current = archiveURL, !loadingArchive, window?.isVisible == true else { return }
+        // 通知携带具体压缩包 URL 时只刷新对应窗口，避免任意操作触发所有窗口重新 list；
+        // object 为 nil 的通知（兼容旧调用）刷新所有可见窗口。
+        if let changed = notification.object as? URL, changed.standardizedFileURL != current.standardizedFileURL { return }
+        var selecting = Set(selectedNodes().map(\.path))
+        if let origin = notification.userInfo?["origin"] as? ObjectIdentifier, origin == ObjectIdentifier(self),
+           let paths = notification.userInfo?["selectPaths"] as? Set<String> {
+            selecting = paths
+        }
+        refreshArchive(selecting: selecting)
     }
 
     func refreshArchive(selecting paths: Set<String>) {
@@ -596,7 +628,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         applySort(column: sortColumn, ascending: !sortAscending)
     }
 
-    private func applySort(column: String, ascending: Bool) {
+    func applySort(column: String, ascending: Bool) {
         guard column != sortColumn || ascending != sortAscending else { return }
         let keep = Set(selectedNodes().map(\.path))
         sortColumn = column
@@ -612,6 +644,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
 
     private func togglePreview() {
         previewShown.toggle()
+        if !previewShown { cancelPreviewWork() }
         previewPane.isHidden = !previewShown
         divider.isHidden = !previewShown
         toolbarView.setPreviewShown(previewShown)
@@ -629,7 +662,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         outlineView.selectedRowIndexes.compactMap { outlineView.item(atRow: $0) as? DisplayNode }
     }
 
-    private func selectedNodes() -> [ArchiveNode] {
+    func selectedNodes() -> [ArchiveNode] {
         if viewMode == .grid {
             return gridView.selectionIndexPaths.sorted().compactMap { indexPath in
                 indexPath.item < gridItems.count ? gridItems[indexPath.item] : nil
@@ -638,7 +671,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         return selectedDisplayNodes().map(\.node)
     }
 
-    private func updateStatus() {
+    func updateStatus() {
         guard let info = archiveInfo else {
             statusLabel.stringValue = ""
             return
@@ -662,10 +695,19 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
 
     // MARK: - 预览
 
-    private func updatePreview(for node: ArchiveNode?) {
+    /// 取消尚未开始的防抖任务并终止正在运行的预览 7zz 进程。
+    private func cancelPreviewWork() {
+        previewWorkItem?.cancel()
+        previewWorkItem = nil
+        previewProcess.cancel()
+    }
+
+    func updatePreview(for node: ArchiveNode?) {
         guard previewShown else { return }
         previewGeneration &+= 1
         let generation = previewGeneration
+        // 快速切换选中项时：取消上一次防抖任务与正在运行的预览进程，避免累积大量 7zz 子进程。
+        cancelPreviewWork()
         guard let node, !node.isDirectory else {
             previewPane.showPlaceholder()
             return
@@ -686,177 +728,31 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         guard let url = archiveURL else { return }
         let password = archivePassword
         previewPane.showLoading()
-        runInBackground({ try SevenZip.shared.extractData(archive: url, entry: node.path, password: password) }) { [weak self] result in
+        // 120ms 防抖：方向键连续移动选择时只在停稳后启动一次预览
+        let work = DispatchWorkItem { [weak self] in
             guard let self, self.previewGeneration == generation else { return }
-            guard case .success(let data) = result else {
-                self.previewPane.showInfo(node: node)
-                return
+            runInBackground({ [previewProcess] in
+                try SevenZip.shared.extractData(archive: url, entry: node.path, password: password,
+                                                register: { previewProcess.set($0) })
+            }) { [weak self] result in
+                guard let self, self.previewGeneration == generation else { return }
+                guard case .success(let data) = result else {
+                    self.previewPane.showInfo(node: node)
+                    return
+                }
+                if kind == .image, let image = NSImage(data: data) {
+                    self.previewPane.showImage(image, name: node.name)
+                } else if let text = String(data: data, encoding: .utf8) {
+                    self.previewPane.showText(text)
+                } else if let text = String(data: data, encoding: .isoLatin1) {
+                    self.previewPane.showText(text)
+                } else {
+                    self.previewPane.showInfo(node: node)
+                }
             }
-            if kind == .image, let image = NSImage(data: data) {
-                self.previewPane.showImage(image, name: node.name)
-            } else if let text = String(data: data, encoding: .utf8) {
-                self.previewPane.showText(text)
-            } else if let text = String(data: data, encoding: .isoLatin1) {
-                self.previewPane.showText(text)
-            } else {
-                self.previewPane.showInfo(node: node)
-            }
         }
-    }
-
-    // MARK: - NSOutlineViewDataSource / Delegate
-
-    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        if let d = item as? DisplayNode { return d.children.count }
-        return displayRoots.count
-    }
-
-    func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-        if let d = item as? DisplayNode { return d.children[index] }
-        return displayRoots[index]
-    }
-
-    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
-        guard let d = item as? DisplayNode else { return false }
-        return !d.children.isEmpty
-    }
-
-    func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat { 26 }
-
-    func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
-        guard let d = item as? DisplayNode, let colID = tableColumn?.identifier.rawValue else { return nil }
-        let node = d.node
-        if colID == "name" {
-            let id = NSUserInterfaceItemIdentifier("NameCell")
-            let cell: NameCellView
-            if let reused = outlineView.makeView(withIdentifier: id, owner: nil) as? NameCellView {
-                cell = reused
-            } else {
-                cell = NameCellView(frame: .zero)
-                cell.identifier = id
-            }
-            cell.configure(node: node)
-            return cell
-        }
-        let id = NSUserInterfaceItemIdentifier("TextCell")
-        let cell: NSTableCellView
-        if let reused = outlineView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView {
-            cell = reused
-        } else {
-            cell = NSTableCellView(frame: .zero)
-            cell.identifier = id
-            let tf = NSTextField(labelWithString: "")
-            tf.translatesAutoresizingMaskIntoConstraints = false
-            tf.lineBreakMode = .byTruncatingMiddle
-            tf.font = NSFont.systemFont(ofSize: 12)
-            cell.addSubview(tf)
-            cell.textField = tf
-            NSLayoutConstraint.activate([
-                tf.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
-                tf.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
-                tf.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            ])
-        }
-        switch colID {
-        case "size":
-            cell.textField?.stringValue = node.isDirectory ? "--" : formatBytes(node.size)
-            cell.textField?.alignment = .right
-        case "date":
-            cell.textField?.stringValue = formatDate(node.modified)
-            cell.textField?.alignment = .left
-        case "kind":
-            cell.textField?.stringValue = node.kind
-            cell.textField?.alignment = .left
-        default:
-            break
-        }
-        cell.textField?.textColor = node.isJunk ? .secondaryLabelColor : .labelColor
-        return cell
-    }
-
-    func outlineViewSelectionDidChange(_ notification: Notification) {
-        // 网格视图下列表是隐藏的，其选择变化不应覆盖当前网格选择的状态栏与预览
-        guard viewMode == .list else { return }
-        updateStatus()
-        let nodes = selectedNodes()
-        updatePreview(for: nodes.first(where: { !$0.isDirectory }) ?? nodes.first)
-    }
-
-    func outlineViewItemDidExpand(_ notification: Notification) {
-        if let d = notification.userInfo?["NSObject"] as? DisplayNode {
-            expandedPaths.insert(d.node.path)
-        }
-    }
-
-    func outlineViewItemDidCollapse(_ notification: Notification) {
-        if let d = notification.userInfo?["NSObject"] as? DisplayNode {
-            expandedPaths.remove(d.node.path)
-        }
-    }
-
-    func outlineView(_ outlineView: NSOutlineView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
-        guard let sd = outlineView.sortDescriptors.first, let key = sd.key else { return }
-        applySort(column: key, ascending: sd.ascending)
-    }
-
-    @objc private func outlineDoubleClicked() {
-        let row = outlineView.clickedRow
-        guard row >= 0, let d = outlineView.item(atRow: row) as? DisplayNode else { return }
-        if d.node.isDirectory {
-            if outlineView.isItemExpanded(d) { outlineView.collapseItem(d) } else { outlineView.expandItem(d) }
-        }
-    }
-
-    // MARK: - NSCollectionViewDataSource / Delegate
-
-    func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
-        gridItems.count
-    }
-
-    func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
-        let item = collectionView.makeItem(withIdentifier: GridItem.identifier, for: indexPath) as! GridItem
-        if indexPath.item < gridItems.count {
-            item.configure(node: gridItems[indexPath.item])
-        }
-        return item
-    }
-
-    func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {
-        updateStatus()
-        guard let idx = indexPaths.first?.item, idx < gridItems.count else { return }
-        updatePreview(for: gridItems[idx])
-    }
-
-    func collectionView(_ collectionView: NSCollectionView, didDeselectItemsAt indexPaths: Set<IndexPath>) {
-        updateStatus()
-    }
-
-    // MARK: - 右键菜单
-
-    private func contextItem(_ title: String, _ action: Selector, _ shortcut: KeyCombo? = nil) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: shortcut?.key ?? "")
-        if let shortcut { item.keyEquivalentModifierMask = shortcut.modifiers }
-        item.target = self
-        return item
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
-        let nodes = selectedNodes()
-        if !nodes.isEmpty {
-            menu.addItem(contextItem("提取…", #selector(extractSelectedAction), Shortcuts.extract))
-            if nodes.count == 1, let n = nodes.first, !n.isDirectory {
-                menu.addItem(contextItem("预览", #selector(previewSelectedAction), Shortcuts.preview))
-            }
-            menu.addItem(.separator())
-            menu.addItem(contextItem("删除", #selector(deleteSelectedAction), Shortcuts.delete))
-            if nodes.count == 1 {
-                menu.addItem(contextItem("重命名…", #selector(renameSelectedAction), Shortcuts.rename))
-            }
-            menu.addItem(.separator())
-        }
-        menu.addItem(contextItem("全部解压…", #selector(extractAllAction), Shortcuts.extractAll))
-        menu.addItem(contextItem("在访达中显示压缩包", #selector(revealArchiveAction), Shortcuts.reveal))
+        previewWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
     }
 
     // MARK: - 工具栏动作
@@ -879,7 +775,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
     @objc func addFilesAction() { addFiles() }
     @objc func cleanJunkAction() { cleanJunk() }
 
-    @objc private func previewSelectedAction() { previewSelected() }
+    @objc func previewSelectedAction() { previewSelected() }
 
     /// 预览所选文件（⌘Y / 空格）：若预览面板隐藏则先显示。
     func previewSelected() {
@@ -1003,10 +899,10 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         OperationRunner.shared.compress(archive: url, sources: sources, options: options,
                                         title: "正在向「\(info.displayName)」添加 \(sources.count) 个项目",
                                         totalBytes: total, deleteOriginals: false, openFolder: false) { [weak self] result in
+            // 成功后由 OperationRunner 发出 .archivesDidChange 统一刷新，不再手动重复刷新
             if case .failure(let error) = result, !Workflow.isCancelled(error) {
                 Dialogs.alert("添加失败", message: error.localizedDescription, window: self?.window)
             }
-            self?.refreshArchive(selecting: [])
         }
     }
 
@@ -1031,14 +927,15 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         performDelete(archive: url, paths: junk)
     }
 
-    /// 在后台修改压缩包内容（删除 / 重命名共用）：成功后刷新列表并通知其他窗口，失败弹窗提示。
-    private func mutateArchive(selecting paths: Set<String> = [], failureTitle: String,
+    /// 在后台修改压缩包内容（删除 / 重命名共用）：通过 .archivesDidChange 通知统一刷新（仅发一次，携带来源窗口与期望选中项）。
+    private func mutateArchive(archive: URL, selecting paths: Set<String> = [], failureTitle: String,
                                work: @escaping () throws -> Void) {
+        let origin = ObjectIdentifier(self)
         runInBackground(work) { [weak self] result in
             switch result {
             case .success:
-                self?.refreshArchive(selecting: paths)
-                NotificationCenter.default.post(name: .archivesDidChange, object: nil)
+                NotificationCenter.default.post(name: .archivesDidChange, object: archive,
+                                                userInfo: ["origin": origin, "selectPaths": paths])
             case .failure(let error):
                 Dialogs.alert(failureTitle, message: error.localizedDescription, window: self?.window)
             }
@@ -1048,7 +945,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
     private func performDelete(archive: URL, paths: [String]) {
         // 加密 7z 的删除需要密码（archivePassword 在打开加密包时已获得）
         let password = archivePassword
-        mutateArchive(failureTitle: "删除失败") {
+        mutateArchive(archive: archive, failureTitle: "删除失败") {
             try SevenZip.shared.deleteEntries(archive: archive, entries: paths, password: password)
         }
     }
@@ -1060,7 +957,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         let parentPath = (node.path as NSString).deletingLastPathComponent
         let newPath = parentPath.isEmpty ? newName : parentPath + "/" + newName
         let password = archivePassword
-        mutateArchive(selecting: [newPath], failureTitle: "重命名失败") {
+        mutateArchive(archive: url, selecting: [newPath], failureTitle: "重命名失败") {
             try SevenZip.shared.renameEntry(archive: url, from: node.path, to: newPath, password: password)
         }
     }
@@ -1070,7 +967,8 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
-    // MARK: - 截图辅助（--snapshot 使用）
+    #if SELFTEST
+    // MARK: - 截图辅助（仅测试构建：--snapshot 使用，不编入正式 App）
 
     func selectFirstFileForSnapshot(preferring substring: String? = nil) {
         func allFiles(_ list: [DisplayNode]) -> [DisplayNode] {
@@ -1097,10 +995,12 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
             }
         }
     }
+    #endif
 
     // MARK: - NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
+        cancelPreviewWork()
         WindowManager.shared.controllerClosed(self)
     }
 }

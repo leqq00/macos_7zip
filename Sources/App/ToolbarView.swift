@@ -233,6 +233,7 @@ final class ToolbarView: NSView {
         previewButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "预览")
         previewButton.contentTintColor = .controlAccentColor
         previewButton.toolTip = "显示或隐藏预览面板（\(Shortcuts.togglePreview.display)）"
+        previewButton.setAccessibilityLabel("显示或隐藏预览面板")
         previewButton.target = self
         previewButton.action = #selector(previewClicked)
         addSubview(previewButton)

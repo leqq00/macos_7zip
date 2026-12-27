@@ -66,17 +66,16 @@ private let knownKinds: [String: String] = [
     "pdf": "PDF 文稿", "rtf": "RTF 文稿",
     "mp3": "MP3 音频", "wav": "WAV 音频", "flac": "FLAC 音频", "aac": "AAC 音频", "m4a": "M4A 音频",
     "mp4": "MP4 影片", "mov": "QuickTime 影片", "mkv": "MKV 影片", "avi": "AVI 影片", "webm": "WebM 影片",
-    "zip": "ZIP 归档", "7z": "7z 归档", "rar": "RAR 归档", "tar": "TAR 归档", "gz": "GZIP 归档",
-    "bz2": "BZIP2 归档", "xz": "XZ 归档", "zst": "ZSTD 归档", "lzma": "LZMA 归档", "iso": "光盘映像",
     "dmg": "磁盘映像", "exe": "Windows 可执行文件", "dll": "Windows 动态库", "app": "应用程序",
     "dylib": "动态库", "ttf": "TrueType 字体", "otf": "OpenType 字体", "epub": "EPUB 电子书",
 ]
 
-/// 列表中「种类」列文本。
+/// 列表中「种类」列文本。压缩包类型说明统一取自 `FileTypeCatalog`。
 func kindString(forName name: String, isDirectory: Bool) -> String {
     if isDirectory { return "文件夹" }
     let ext = (name as NSString).pathExtension.lowercased()
     if ext.isEmpty { return "文件" }
+    if FileTypeCatalog.isBuiltin(ext) { return FileTypeCatalog.title(for: ext) }
     if let known = knownKinds[ext] { return known }
     if let type = UTType(filenameExtension: ext), let desc = type.localizedDescription {
         return desc
@@ -120,12 +119,22 @@ func isTextLikeExtension(_ ext: String) -> Bool {
 }
 
 /// 按扩展名取系统文件图标（替代已弃用的 NSWorkspace.icon(forFileType:)）。
+/// 按扩展名缓存，避免列表/网格/快速查看每次刷新都查询 LaunchServices 与 UTType。
+/// 返回的是共享缓存对象：调用方只能设置到 NSImageView 上，不能修改 image.size（由视图约束/ frame 控制尺寸）。
+private let fileIconCache = NSCache<NSString, NSImage>()
+
 func fileIcon(forExtension ext: String) -> NSImage {
     let lower = ext.lowercased()
+    let key = (lower.isEmpty ? "__data__" : lower) as NSString
+    if let cached = fileIconCache.object(forKey: key) { return cached }
+    let icon: NSImage
     if !lower.isEmpty, let type = UTType(filenameExtension: lower) {
-        return NSWorkspace.shared.icon(for: type)
+        icon = NSWorkspace.shared.icon(for: type)
+    } else {
+        icon = NSWorkspace.shared.icon(for: .data)
     }
-    return NSWorkspace.shared.icon(for: .data)
+    fileIconCache.setObject(icon, forKey: key)
+    return icon
 }
 
 /// 判断是否为系统垃圾/隐藏条目（清理功能的删除对象）。

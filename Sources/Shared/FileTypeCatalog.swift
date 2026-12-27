@@ -10,17 +10,22 @@ struct FileTypeAssociation: Codable, Equatable {
 }
 
 /// 文件类型目录：内置压缩包类型表 + 自定义后缀的规范化/校验/识别。
+/// 内置后缀顺序来自 `ArchiveNaming.archiveExtensionOrder`，避免两处列表漂移。
 enum FileTypeCatalog {
-    /// 内置类型（顺序稳定）：后缀 + 中文说明。
-    static let builtin: [(ext: String, title: String)] = [
-        ("7z", "7-Zip 归档"), ("zip", "ZIP 归档"), ("rar", "RAR 归档"), ("tar", "TAR 归档"),
-        ("gz", "GZIP 归档"), ("tgz", "TAR.GZ 归档"), ("bz2", "BZIP2 归档"), ("tbz", "TAR.BZ2 归档"),
-        ("tbz2", "TAR.BZ2 归档"), ("xz", "XZ 归档"), ("txz", "TAR.XZ 归档"), ("zst", "Zstandard 归档"),
-        ("tzst", "TAR.ZST 归档"), ("lzma", "LZMA 归档"), ("cab", "CAB 归档"), ("iso", "光盘映像"),
-        ("wim", "Windows 映像"), ("arj", "ARJ 归档"), ("lzh", "LZH 归档"), ("chm", "CHM 帮助文件"),
-        ("cpio", "CPIO 归档"), ("rpm", "RPM 包"), ("deb", "Debian 包"), ("xar", "XAR 归档"),
-        ("z", "compress 归档"), ("jar", "Java 归档"), ("apk", "Android 应用包"),
+    private static let builtinTitles: [String: String] = [
+        "7z": "7-Zip 归档", "zip": "ZIP 归档", "rar": "RAR 归档", "tar": "TAR 归档",
+        "gz": "GZIP 归档", "tgz": "TAR.GZ 归档", "bz2": "BZIP2 归档", "tbz": "TAR.BZ2 归档",
+        "tbz2": "TAR.BZ2 归档", "xz": "XZ 归档", "txz": "TAR.XZ 归档", "zst": "Zstandard 归档",
+        "tzst": "TAR.ZST 归档", "lzma": "LZMA 归档", "cab": "CAB 归档", "iso": "光盘映像",
+        "wim": "Windows 映像", "arj": "ARJ 归档", "lzh": "LZH 归档", "chm": "CHM 帮助文件",
+        "cpio": "CPIO 归档", "rpm": "RPM 包", "deb": "Debian 包", "xar": "XAR 归档",
+        "z": "compress 归档", "jar": "Java 归档", "apk": "Android 应用包",
     ]
+
+    /// 内置类型（顺序稳定）：后缀 + 中文说明。
+    static let builtin: [(ext: String, title: String)] = ArchiveNaming.archiveExtensionOrder.map {
+        ($0, builtinTitles[$0] ?? "自定义类型")
+    }
     static let builtinExtensions: [String] = builtin.map(\.ext)
     static let builtinSet: Set<String> = Set(builtinExtensions)
 
@@ -46,7 +51,7 @@ enum FileTypeCatalog {
     }
 
     static func title(for ext: String) -> String {
-        builtin.first { $0.ext == ext.lowercased() }?.title ?? "自定义类型"
+        builtinTitles[ext.lowercased()] ?? "自定义类型"
     }
 
     /// 后缀对应的 UTI（动态 UTI 对任意合法后缀也有效）。

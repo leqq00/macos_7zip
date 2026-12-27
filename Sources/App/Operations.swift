@@ -62,6 +62,7 @@ final class OperationRunner {
         let total: Int64
         let start = Date()
         var lastPost = Date.distantPast
+        var lastPercent: Double = -1
 
         init(panel: ProgressPanelController, total: Int64) {
             self.panel = panel
@@ -71,8 +72,11 @@ final class OperationRunner {
         func report(_ update: ProgressUpdate) {
             guard let pct = update.percent else { return }
             let now = Date()
-            if now.timeIntervalSince(lastPost) < 0.08 && pct < 99.5 { return }
+            let isFinal = pct >= 100 && lastPercent < 100
+            // 统一按 80ms 节流；仅 100% 完成帧额外放行一次，避免 99.5% 附近高频刷新主线程。
+            if now.timeIntervalSince(lastPost) < 0.08 && !isFinal { return }
             lastPost = now
+            lastPercent = pct
             let elapsed = now.timeIntervalSince(start)
             var detail: String
             if total > 0 {
@@ -94,7 +98,8 @@ final class OperationRunner {
     }
 
     /// 压缩/解压共用的执行骨架：串行排队 → 显示进度面板 → 后台执行 → 主线程收尾（隐藏面板、成功动作、发通知、回调）。
-    private func run(title: String, totalBytes: Int64,
+    /// `affectedArchive` 非 nil 且操作成功时，才在主线程发出 `.archivesDidChange`（object 为对应压缩包 URL）。
+    private func run(title: String, totalBytes: Int64, affectedArchive: URL? = nil,
                      work: @escaping (_ reporter: ProgressReporter, _ register: @escaping (Process) -> Void) throws -> Void,
                      onSuccess: @escaping () -> Void,
                      completion: ((Result<Void, Error>) -> Void)?) {
@@ -118,8 +123,12 @@ final class OperationRunner {
             self.lock.unlock()
             DispatchQueue.main.async {
                 self.panel.hide()
-                if case .success = result { onSuccess() }
-                NotificationCenter.default.post(name: .archivesDidChange, object: nil)
+                if case .success = result {
+                    onSuccess()
+                    if let affectedArchive {
+                        NotificationCenter.default.post(name: .archivesDidChange, object: affectedArchive)
+                    }
+                }
                 completion?(result)
             }
         }
@@ -128,27 +137,29 @@ final class OperationRunner {
     func extract(archive: URL, entries: [String]?, destination: URL, overwrite: OverwriteMode, password: String?,
                  title: String, totalBytes: Int64, deleteArchive: Bool, openFolder: Bool,
                  completion: ((Result<Void, Error>) -> Void)? = nil) {
-        run(title: title, totalBytes: totalBytes, work: { reporter, register in
+        run(title: title, totalBytes: totalBytes, affectedArchive: deleteArchive ? archive : nil, work: { reporter, register in
             try SevenZip.shared.extract(archive: archive, entries: entries, to: destination, password: password,
                                         overwrite: overwrite, onProgress: { reporter.report($0) }, register: register)
-        }, onSuccess: {
+            // 删除原压缩包放到后台队列执行，避免大文件/网络卷场景阻塞主线程。
             if deleteArchive { try? FileManager.default.removeItem(at: archive) }
+        }, onSuccess: {
             if openFolder { NSWorkspace.shared.open(destination) }
         }, completion: completion)
     }
 
     func compress(archive: URL, sources: [URL], options: CompressionOptions, title: String, totalBytes: Int64,
                   deleteOriginals: Bool, openFolder: Bool, completion: ((Result<Void, Error>) -> Void)? = nil) {
-        run(title: title, totalBytes: totalBytes, work: { reporter, register in
+        run(title: title, totalBytes: totalBytes, affectedArchive: archive, work: { reporter, register in
             try SevenZip.shared.add(archive: archive, sources: sources, options: options,
                                     onProgress: { reporter.report($0) }, register: register)
-        }, onSuccess: {
             if deleteOriginals {
-                // 防御性过滤：绝不删除包含刚生成压缩包的源目录，也绝不删除与压缩包同路径的源
+                // 防御性过滤：绝不删除包含刚生成压缩包的源目录，也绝不删除与压缩包同路径的源；
+                // 批量删除在后台队列执行，避免主线程卡顿。
                 for s in sources where !CompressionTargetCheck.sourceContainsTarget(source: s, target: archive) {
                     try? FileManager.default.removeItem(at: s)
                 }
             }
+        }, onSuccess: {
             if openFolder { NSWorkspace.shared.open(archive.deletingLastPathComponent()) }
         }, completion: completion)
     }
@@ -162,11 +173,6 @@ enum Workflow {
         if case SevenZipError.cancelled = error { return true }
         return false
     }
-
-    /// 归档命名规则统一在 `ArchiveNaming`，这里保留转发以兼容现有调用点。
-    static func archiveBaseName(_ url: URL) -> String { ArchiveNaming.baseName(for: url) }
-
-    static func isArchiveFile(_ url: URL) -> Bool { ArchiveNaming.isArchiveFile(url) }
 
     static func totalSize(of urls: [URL]) -> Int64 {
         let fm = FileManager.default
@@ -199,7 +205,7 @@ enum Workflow {
         func ask() {
             let message = wrong ? "密码错误，请重新输入。" : "「\(archive.lastPathComponent)」已加密，请输入密码。"
             guard let entered = Dialogs.promptPassword(title: title, message: message,
-                                                       showRemember: true, remember: true) else {
+                                                       initial: "", showRemember: true, remember: true) else {
                 completion(.failure(SevenZipError.cancelled))
                 return
             }
@@ -237,31 +243,58 @@ enum Workflow {
             case .success(let info):
                 completion(.success((info, nil)))
             case .failure(SevenZipError.passwordRequired):
-                let settings = SettingsStore.shared.settings
-                let candidates = settings.autoTryPasswords ? settings.decompressPasswords : []
-                DispatchQueue.global(qos: .userInitiated).async {
-                    for pw in candidates {
-                        if let info = try? SevenZip.shared.list(archive: url, password: pw) {
-                            DispatchQueue.main.async { completion(.success((info, pw))) }
-                            return
-                        }
-                    }
-                    DispatchQueue.main.async {
-                        promptValidPassword(archive: url, title: "请输入压缩文件的密码", verify: { password, done in
-                            do { done(.success(try SevenZip.shared.list(archive: url, password: password))) }
-                            catch { done(.failure(error)) }
-                        }, completion: { result in
-                            switch result {
-                            case .success(let (info, password)): completion(.success((info, password)))
-                            case .failure(let error): completion(.failure(error))
-                            }
-                        })
-                    }
-                }
+                tryPasswordBookOrPrompt(url: url, title: "请输入压缩文件的密码",
+                                        verify: { password, done in
+                                            do { done(.success(try SevenZip.shared.list(archive: url, password: password))) }
+                                            catch { done(.failure(error)) }
+                                        },
+                                        completion: { result in
+                                            switch result {
+                                            case .success(let (info, pw)): completion(.success((info, pw)))
+                                            case .failure(let error): completion(.failure(error))
+                                            }
+                                        })
             case .failure(let error):
                 completion(.failure(error))
             }
         }
+    }
+
+    /// 统一密码流程：先在后台逐个尝试密码本，全部失败再回主线程弹窗循环校验。
+    private static func tryPasswordBookOrPrompt<Value>(url: URL, title: String,
+                                                       verify: @escaping (String, @escaping (Result<Value, Error>) -> Void) -> Void,
+                                                       completion: @escaping (Result<(Value, String), Error>) -> Void) {
+        let settings = SettingsStore.shared.settings
+        let candidates = settings.autoTryPasswords ? settings.decompressPasswords : []
+        DispatchQueue.global(qos: .userInitiated).async {
+            for pw in candidates {
+                if let value = try? listWithPassword(verify, password: pw) {
+                    DispatchQueue.main.async { completion(.success((value, pw))) }
+                    return
+                }
+            }
+            DispatchQueue.main.async {
+                promptValidPassword(archive: url, title: title, verify: verify) { result in
+                    switch result {
+                    case .success(let (value, password)): completion(.success((value, password)))
+                    case .failure(let error): completion(.failure(error))
+                    }
+                }
+            }
+        }
+    }
+
+    /// 在后台队列同步执行一次密码校验（把回调式 verify 包装成同步结果）。
+    private static func listWithPassword<Value>(_ verify: @escaping (String, @escaping (Result<Value, Error>) -> Void) -> Void,
+                                                password: String) throws -> Value {
+        let semaphore = DispatchSemaphore(value: 0)
+        var outcome: Result<Value, Error>!
+        verify(password) { result in
+            outcome = result
+            semaphore.signal()
+        }
+        semaphore.wait()
+        return try outcome.get()
     }
 
     // MARK: - 解压
@@ -327,25 +360,17 @@ enum Workflow {
         let needsPassword = info.map { selectionNeedsPassword(info: $0, entries: entries) } ?? false
         guard needsPassword else { proceed(nil); return }
         if let knownPassword, !knownPassword.isEmpty { proceed(knownPassword); return }
-        let settings = SettingsStore.shared.settings
-        let candidates = settings.autoTryPasswords ? settings.decompressPasswords : []
-        // 密码本在后台逐个校验，全部失败后再回主线程弹窗，避免阻塞界面
-        DispatchQueue.global(qos: .userInitiated).async {
-            for pw in candidates where SevenZip.shared.test(archive: archive, password: pw) {
-                DispatchQueue.main.async { proceed(pw) }
-                return
-            }
-            DispatchQueue.main.async {
-                promptValidPassword(archive: archive, title: "请输入压缩文件的密码", verify: { password, done in
-                    done(SevenZip.shared.test(archive: archive, password: password) ? .success(()) : .failure(SevenZipError.passwordRequired))
-                }, completion: { result in
-                    switch result {
-                    case .success(let (_, password)): proceed(password)
-                    case .failure(let error): completion?(.failure(error))
-                    }
-                })
-            }
-        }
+        tryPasswordBookOrPrompt(url: archive, title: "请输入压缩文件的密码",
+                                verify: { password, done in
+                                    done(SevenZip.shared.test(archive: archive, password: password)
+                                         ? .success(()) : .failure(SevenZipError.passwordRequired))
+                                },
+                                completion: { result in
+                                    switch result {
+                                    case .success(let (_, password)): proceed(password)
+                                    case .failure(let error): completion?(.failure(error))
+                                    }
+                                })
     }
 
     // MARK: - 压缩
@@ -403,7 +428,7 @@ enum Workflow {
             var pw = settings.encryptPassword
             if pw.isEmpty {
                 guard let entered = Dialogs.promptPassword(title: "设置加密密码", message: "请输入用于加密压缩的密码。",
-                                                           showRemember: true, remember: true), !entered.password.isEmpty else { return }
+                                                           initial: "", showRemember: true, remember: true), !entered.password.isEmpty else { return }
                 pw = entered.password
                 SettingsStore.shared.update { $0.encryptPassword = pw }
                 if entered.remember { SettingsStore.shared.rememberCompressPassword(pw) }

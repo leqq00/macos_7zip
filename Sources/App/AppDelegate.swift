@@ -17,6 +17,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         buildMenu()
         WindowManager.shared.showWelcome()
         NSApp.activate(ignoringOtherApps: true)
+        NotificationCenter.default.addObserver(forName: SettingsStore.saveFailedNotification, object: nil, queue: .main) { _ in
+            let message = SettingsStore.shared.lastSaveError ?? "未知错误"
+            Dialogs.alert("无法保存设置", message: "设置无法写入磁盘（\(message)），当前修改可能不会被保存。", window: WindowManager.shared.controllers.first?.window)
+        }
+        if let warning = SettingsStore.shared.consumeLoadWarning() {
+            DispatchQueue.main.async {
+                Dialogs.alert("设置文件无法读取", message: warning, window: WindowManager.shared.controllers.first?.window)
+            }
+        }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -30,6 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // 设置写盘有防抖，退出前同步落盘；随后清理临时 tar 缓存。
+        SettingsStore.shared.flush()
         SevenZip.shared.clearTemporaryCache()
     }
 
@@ -203,12 +214,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     @objc private func showAbout() {
         let credits = NSAttributedString(
-            string: "基于官方 7-Zip 26.06 命令行引擎（7zz）\n7-Zip Copyright (C) 1999-2026 Igor Pavlov\n界面交互参考 FastZip 设计",
+            string: "基于官方 7-Zip \(BuildInfo.engineVersion) 命令行引擎（7zz）\n7-Zip Copyright (C) 1999-2026 Igor Pavlov\n界面交互参考 FastZip 设计",
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
         )
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationName: "7-Zip GUI",
-            .applicationVersion: "1.0.0",
+            .applicationVersion: BuildInfo.version,
             .credits: credits,
         ])
     }

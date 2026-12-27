@@ -50,7 +50,7 @@
 - 加密压缩为“归档.7z” / “归档.zip”、加密压缩到单独的 7Z / zip（使用已设置的加密密码）
 - 自定义压缩…、设置加密密码…、用 7-Zip GUI 打开
 
-菜单点击通过 `sevenzip://action/<动作>?paths=<base64url>` 回调主应用执行，并弹出进度浮窗。为防止网页或其它进程伪造 URL 触发破坏性操作，涉及「解压并删除原压缩包」的动作会先弹出确认。
+菜单点击通过 `sevenzip://action/<动作>?paths=<base64url>` 回调主应用执行，并弹出进度浮窗。为防止网页或其它进程伪造 URL 触发破坏性操作：回调只接受已存在的绝对路径；**所有写操作**（解压/压缩/删除原包）首次都会弹出确认；快捷解压使用自动重命名策略，不会静默覆盖已有文件。
 
 ### 快速查看（空格预览）
 
@@ -75,44 +75,52 @@
 ### 构建
 
 ```bash
-./build.sh              # 构建 arm64 版 → dist/7ZipGUI.app
+./build.sh              # 构建 arm64 版 → dist/7ZipGUI.app 与测试二进制 build/bin/7ZipGUI-tests
 ./build.sh --run        # 构建并启动
+make lint               # 校验 plist / entitlements 语法与内置 7zz 的 SHA-256
+make test               # 编译（如需要）并运行独立测试二进制
 ```
 
-构建产物：`dist/7ZipGUI.app`（包含 `FinderExtension.appex`、`QuickLookExtension.appex`、`Resources/bin/7zz` 与 7-Zip 许可文件），ad-hoc 签名并自动注册到 LaunchServices / PlugInKit。
+- 构建脚本会校验 `Resources/bin/7zz` 的架构与 SHA-256（与 `resources-7zz.sha256`、`scripts/fetch-7zz.sh` 以及 `build.sh` 中的常量一致），由 `Resources/Info.plist` 生成版本常量 `build/generated/BuildInfo.swift`，并对未改动的目标跳过重编。
+- 构建只产出 `build/` 与 `dist/`，**不修改系统注册状态**（不自动 `lsregister` / `pluginkit`）；安装与注册交给 `scripts/install.sh`。
+- 构建产物 `dist/7ZipGUI.app` 包含 `FinderExtension.appex`、`QuickLookExtension.appex`、`Resources/bin/7zz` 与 7-Zip 许可文件；本地默认使用 ad-hoc 签名。
 
 ### 安装与启用扩展
 
 ```bash
-cp -R dist/7ZipGUI.app /Applications/
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/7ZipGUI.app
-pluginkit -a /Applications/7ZipGUI.app/Contents/PlugIns/FinderExtension.appex
-pluginkit -a /Applications/7ZipGUI.app/Contents/PlugIns/QuickLookExtension.appex
-pluginkit -e use -i com.zl.7zipgui.FinderExtension
+./scripts/install.sh          # 复制到 /Applications 并注册扩展
+./scripts/install.sh --user   # 安装到 ~/Applications
+./scripts/uninstall.sh        # 卸载（--purge 同时删除设置与密码本）
 ```
 
 - **Finder 右键扩展**：若右键菜单未出现，打开 **系统设置 → 通用 → 登录项与扩展 → 访达扩展**（或「文件提供程序」/「扩展」区域），勾选 **7-Zip GUI 访达扩展**，然后重启访达（`killall Finder`）。也可用 `pluginkit -e use -i com.zl.7zipgui.FinderExtension` 启用。
 - **快速查看**：应用注册后自动生效；若未生效可执行 `qlmanage -r` 或重新注册应用。
-- **重新构建后**：扩展 UUID 会变化，需要重新执行 `pluginkit -e use -i com.zl.7zipgui.FinderExtension` 并重启访达（`build.sh` 已自动尝试启用）。
+- **重新构建后**：扩展 UUID 会变化，重新运行 `./scripts/install.sh` 并重启访达以重新启用。
+- **对外分发**：`DEVELOPER_ID_APPLICATION="Developer ID Application: ..." NOTARY_PROFILE=... ./scripts/package-release.sh` 会使用 Developer ID 重新签名（Hardened Runtime + 时间戳）、公证、staple 并生成 zip。
 
-### 自测
+### 自测与测试二进制
+
+自测与离屏截图工具从正式 App 拆出到独立测试二进制 `build/bin/7ZipGUI-tests`（源码在 `Tests/`），不再编入 `dist/7ZipGUI.app`：
 
 ```bash
-./build/bin/7ZipGUI --selftest
+make test                                                  # 推荐：构建 + 运行全部自测
+./build/bin/7ZipGUI-tests --selftest                       # 直接运行（需设置 ZIP7_7ZZ_PATH）
+ZIP7_7ZZ_PATH=$PWD/Resources/bin/7zz ./build/bin/7ZipGUI-tests --selftest
 ```
 
-覆盖：zip/7z/tar.gz/tar.bz2/tar.xz 压缩与解压、单文件 `.xz` 列表名称派生、目录树与系统隐藏文件统计、单个条目提取、删除/清理/重命名、加密 7z（加密文件名）与加密 zip（AES-256）的列表/校验/解压/预览、加密 7z 带密码删除/重命名、以 `-` 开头的条目/源文件名防 7zz 开关解析、压缩目标与源路径冲突检查、进度解析（含文件名百分号）、排除忽略文件、自定义排除规则与多级目录递归排除（含 tar.gz）、旧版设置 JSON 兼容与旧版明文密码清理、分卷压缩、合成父目录解析，以及共享命名规则、预览类型判定、清理根路径、展示树过滤/排序、混合加密包按所选条目判断密码、Finder 回调协议编解码、文件类型目录/后缀规范化/非归档类型提醒/自定义后缀识别/关联配置 JSON 兼容，还有快捷键表与菜单快捷键唯一性/一致性、过滤器与排序子菜单、快捷键速查面板、可聚焦控件、Tab 焦点循环（跳过禁用/隐藏控件）、空格触发按钮、表格键盘回调、编辑器 Tab 离开、对话框/设置/文件类型窗口初始焦点与菜单验证等纯逻辑与 AppKit 控件行为，共 160 项检查。
+覆盖：zip/7z/tar.gz/tar.bz2/tar.xz 压缩与解压、单文件 `.xz` 列表名称派生、目录树与系统隐藏文件统计、单个条目提取、删除/清理/重命名、加密 7z（加密文件名）与加密 zip（AES-256）的列表/校验/解压/预览、加密 7z 带密码删除/重命名、以 `-` 开头的条目/源文件名防 7zz 开关解析、压缩目标与源路径冲突检查、进度解析（含文件名百分号）、排除忽略文件、自定义排除规则与多级目录递归排除（含 tar.gz）、旧版设置 JSON 兼容与旧版明文密码清理、分卷压缩、合成父目录解析，以及共享命名规则、预览类型判定、清理根路径、展示树过滤/排序、混合加密包按所选条目判断密码、Finder 回调协议编解码、文件类型目录/后缀规范化/非归档类型提醒/自定义后缀识别/关联配置 JSON 兼容，还有快捷键表与菜单快捷键唯一性/一致性、过滤器与排序子菜单、快捷键速查面板、可聚焦控件、Tab 焦点循环（跳过禁用/隐藏控件）、空格触发按钮、表格键盘回调、编辑器 Tab 离开、对话框/设置/文件类型窗口初始焦点与菜单验证等纯逻辑与 AppKit 控件行为；工程回归测试覆盖失败清理不误删、设置损坏备份与恢复、设置异步写盘/权限、URL 回调安全校验、plist 与格式目录/版本单一事实源校验，共 188 项检查。
 
-界面离屏渲染（无需屏幕录制权限，用于目检 UI）：
+界面离屏渲染（无需屏幕录制权限，用于目检 UI 或 CI 视觉冒烟）：
 
 ```bash
-./dist/7ZipGUI.app/Contents/MacOS/7ZipGUI --snapshot path/to/archive.zip out.png [文件名关键字]
-./dist/7ZipGUI.app/Contents/MacOS/7ZipGUI --snapshot - welcome.png
-./dist/7ZipGUI.app/Contents/MacOS/7ZipGUI --snapshot --compress-dialog compress.png
-./dist/7ZipGUI.app/Contents/MacOS/7ZipGUI --snapshot --extract-dialog extract.png
-./dist/7ZipGUI.app/Contents/MacOS/7ZipGUI --snapshot --settings settings.png
-./dist/7ZipGUI.app/Contents/MacOS/7ZipGUI --snapshot --file-types file-types.png
-./dist/7ZipGUI.app/Contents/MacOS/7ZipGUI --snapshot --shortcuts shortcuts.png
+make snapshots    # 生成 build/snapshots/*.png
+ZIP7_7ZZ_PATH=$PWD/Resources/bin/7zz ./build/bin/7ZipGUI-tests --snapshot path/to/archive.zip out.png [文件名关键字]
+ZIP7_7ZZ_PATH=$PWD/Resources/bin/7zz ./build/bin/7ZipGUI-tests --snapshot - welcome.png
+ZIP7_7ZZ_PATH=$PWD/Resources/bin/7zz ./build/bin/7ZipGUI-tests --snapshot --compress-dialog compress.png
+ZIP7_7ZZ_PATH=$PWD/Resources/bin/7zz ./build/bin/7ZipGUI-tests --snapshot --extract-dialog extract.png
+ZIP7_7ZZ_PATH=$PWD/Resources/bin/7zz ./build/bin/7ZipGUI-tests --snapshot --settings settings.png
+ZIP7_7ZZ_PATH=$PWD/Resources/bin/7zz ./build/bin/7ZipGUI-tests --snapshot --file-types file-types.png
+ZIP7_7ZZ_PATH=$PWD/Resources/bin/7zz ./build/bin/7ZipGUI-tests --snapshot --shortcuts shortcuts.png
 ```
 
 ## 使用说明
@@ -207,47 +215,67 @@ pluginkit -e use -i com.zl.7zipgui.FinderExtension
 macos_7zip/
 ├── Sources/
 │   ├── Shared/                    # 主应用、Finder 与快速查看扩展共用
-│   │   ├── SevenZip.swift         # 7zz 进程封装：list/extract/add/delete/rename/test/extractData、进度解析
-│   │   ├── SevenZipError.swift    # 共享错误类型（快速查看扩展无需编入 7zz 封装）
+│   │   ├── SevenZip.swift         # 7zz 进程封装核心：二进制定位、执行、退出码映射
+│   │   ├── SevenZipList.swift     # 列表解析与 wrapped tar 缓存（libarchive 快速路径 + 7zz 回退）
+│   │   ├── SevenZipOperations.swift # extract/add/delete/rename/test 与失败清理
+│   │   ├── ProgressParser.swift   # -bsp1 进度解析
+│   │   ├── LibArchiveLister.swift # 进程内 libarchive 列表（主应用列表快速路径 + Quick Look 共用）
+│   │   ├── SevenZipError.swift    # 共享错误类型
 │   │   ├── ArchiveModels.swift    # ArchiveNode / ArchiveInfo / 压缩选项 / 排除规则 / 目录树统计
-│   │   ├── ArchiveNaming.swift    # 归档后缀表、基名/唯一文件名、路径规范化、自定义后缀扩展点
-│   │   ├── FileTypeCatalog.swift  # 文件类型关联目录：内置类型表、后缀规范化、UTI 映射
+│   │   ├── ArchiveNaming.swift    # 归档后缀规范顺序（单一事实源）、基名/唯一文件名、路径规范化
+│   │   ├── FileTypeCatalog.swift  # 文件类型关联目录：由 ArchiveNaming 顺序派生，后缀规范化、UTI 映射
 │   │   ├── FinderProtocol.swift   # Finder 扩展 ↔ 主应用回调动作名与路径编解码
 │   │   ├── Concurrency.swift      # runInBackground：后台执行 → 主线程回调
-│   │   └── Formatting.swift       # 大小/日期/种类格式化、预览类型、忽略文件判定
+│   │   ├── Formatting.swift       # 大小/日期/种类格式化、预览类型、忽略文件判定、图标缓存
+│   │   └── LabelCellFactory.swift # 表格文本单元格工厂（主应用与 Quick Look 共用）
 │   ├── App/                       # 主应用（AppKit）
-│   │   ├── main.swift             # 入口（GUI / --selftest / --snapshot）
-│   │   ├── AppDelegate.swift      # 生命周期、菜单栏与快捷键、打开最近、URL scheme
+│   │   ├── main.swift             # 正式入口：仅启动 GUI
+│   │   ├── AppDelegate.swift      # 生命周期、菜单栏与快捷键、打开最近、URL scheme、启动警告
 │   │   ├── Shortcuts.swift        # 快捷键表、快捷键速查面板与可键盘滚动的帮助视图
-│   │   ├── ArchiveWindowController.swift  # 主窗口：工具栏、列表/网格、预览、状态栏、右键菜单、键盘导航
+│   │   ├── ArchiveWindowController.swift  # 主窗口核心（界面/加载/过滤排序/选择/预览/动作）
+│   │   ├── ArchiveWindowController+Outline.swift / +Collection.swift / +Menu.swift  # 数据源、网格、右键菜单扩展
 │   │   ├── ArchiveTreeBuilder.swift       # 展示树过滤/排序/网格条目、DisplayNode、ArchiveFilter（纯逻辑）
 │   │   ├── ToolbarView.swift      # 大图标工具栏与圆形图标绘制
 │   │   ├── PreviewPaneView.swift  # 预览面板（图片/文本/信息/占位）
-│   │   ├── SupportViews.swift     # 拖放根视图、网格单元格、欢迎页、分隔条、可聚焦控件、Tab 焦点循环、键盘表格/文本视图
-│   │   ├── Dialogs.swift          # 解压/压缩对话框、排除规则编辑器、密码/文本输入、确认框
+│   │   ├── SupportViews.swift     # 拖放根视图、网格单元格、欢迎页、分隔条、Tab 焦点循环、键盘表格/文本视图
+│   │   ├── FocusableControls.swift # 可聚焦按钮/弹出菜单/滑块/步进器与焦点环
+│   │   ├── Dialogs.swift          # 通用提示/输入/确认框
+│   │   ├── SheetBuilder.swift     # sheet 窗口与操作按钮构建
+│   │   ├── ExcludeRulesEditorView.swift # 排除规则编辑器
+│   │   ├── ExtractSheetController.swift # 解压对话框
+│   │   ├── CompressSheetController.swift # 压缩对话框
 │   │   ├── ProgressPanel.swift    # 浮动进度面板
 │   │   ├── Operations.swift       # OperationRunner + Workflow（密码解析、压缩/解压流程）
-│   │   ├── ActionRouter.swift     # Finder 扩展 URL 动作分发
-│   │   ├── SettingsWindowController.swift # 设置窗口 + 密码本
-│   │   ├── FileTypeWindowController.swift # 文件类型关联管理窗口 + LaunchServices 关联/解除
-│   │   ├── AppSettings.swift      # 设置与密码本持久化
-│   │   ├── WindowManager.swift    # 窗口管理
-│   │   └── SelfTest.swift         # 自测 + 离屏截图工具
+│   │   ├── ActionRouter.swift     # Finder 扩展 URL 动作分发与安全校验
+│   │   ├── SettingsWindowController.swift # 设置窗口 + 密码本（与外部设置变更同步）
+│   │   ├── FileTypeWindowController.swift # 文件类型关联管理窗口
+│   │   ├── FileTypeAssociationManager.swift # LaunchServices 关联/解除
+│   │   ├── AppSettings.swift      # 设置与密码本持久化（防抖写盘、损坏备份）
+│   │   └── WindowManager.swift    # 窗口管理
 │   ├── FinderExtension/           # Finder Sync 扩展（右键菜单）
 │   └── QuickLookExtension/        # Quick Look 预览扩展（空格预览）
-│       ├── PreviewViewController.swift  # 预览界面（文件列表 / 加密提示）
-│       └── LibArchiveLister.swift       # 基于系统 libarchive 的进程内列表解析
+│       └── PreviewViewController.swift  # 预览界面（文件列表 / 加密提示）
+├── Tests/                         # 独立测试二进制（不编入正式 App）
+│   ├── main.swift                 # --selftest / --snapshot 入口
+│   ├── SelfTest.swift             # 功能自测
+│   ├── EngineeringTests.swift     # 安全/持久化/单一事实源回归
+│   └── SnapshotTool.swift         # 离屏截图工具
 ├── Resources/
-│   ├── Info.plist                 # 主应用 Info.plist（文件关联、URL scheme、UTI 导入）
-│   ├── AppIcon.icns               # 应用图标（由 scripts/make-icon.swift 基于 AppIcon.svg 生成）
-│   ├── AppIcon.svg                # 应用图标矢量源文件（彩色压缩包图案）
-│   ├── bin/7zz                    # 官方 7-Zip 26.06（arm64）
-│   ├── License-7zip.txt           # 7-Zip 许可
+│   ├── Info.plist                 # 主应用 Info.plist（含 ZIP7EngineVersion，版本单一事实源）
+│   ├── AppIcon.icns / AppIcon.svg
+│   ├── bin/7zz                    # 官方 7-Zip（arm64，SHA-256 固定）
+│   ├── License-7zip.txt
 │   └── readme-7zip.txt
 ├── scripts/
-│   ├── fetch-7zz.sh               # 下载官方 7zz（arm64）
-│   └── make-icon.swift            # 由 AppIcon.svg 生成 macOS 圆角应用图标（.icns）
+│   ├── fetch-7zz.sh               # 下载官方 7zz（arm64）并校验 SHA-256
+│   ├── make-icon.swift            # 由 AppIcon.svg 生成 .icns
+│   ├── install.sh / uninstall.sh  # 安装/卸载与扩展注册（与构建分离）
+│   └── package-release.sh         # Developer ID 签名 + 公证 + 打包
+├── .github/workflows/ci.yml       # CI：lint / build / test / snapshots
+├── CONTRIBUTING.md / CHANGELOG.md / LICENSE
+├── resources-7zz.sha256           # 内置 7zz 哈希校验文件
 ├── build.sh / Makefile
+├── build/                         # 构建中间产物（含 build/bin/7ZipGUI-tests）
 └── dist/7ZipGUI.app               # 构建产物
 ```
 
@@ -267,28 +295,36 @@ macos_7zip/
 └───────────────────────────────────────────────────────────────────┘
 ```
 
-- **列表解析**：`7zz l -slt -sccUTF-8`，解析头部（格式/物理大小/固实）与每个条目的 `Path/Folder/Size/Packed Size/Modified/Attributes/Encrypted/Method/CRC`，并补出缺失的父目录节点（标记为合成目录，不计入统计）；单文件流式压缩（`.bz2`/`.xz`/`.zst` 等）7zz 不输出 `Path`，按外层文件名去掉最后一个扩展名派生条目名。
+- **列表解析**：普通归档用 `7zz l -slt -sccUTF-8`，解析头部（格式/物理大小/固实）与每个条目的 `Path/Folder/Size/Packed Size/Modified/Attributes/Encrypted/Method/CRC`，并补出缺失的父目录节点（标记为合成目录，不计入统计）；单文件流式压缩（`.bz2`/`.xz`/`.zst` 等）7zz 不输出 `Path`，按外层文件名去掉最后一个扩展名派生条目名。`.tar.gz` / `.tgz` / `.tar.bz2` / `.tar.xz` / `.tar.zst` 等标准复合后缀的列表优先用进程内 `libarchive`（`LibArchiveLister`）直接读取，不再为列表解压整个 tar；只有解压/预览内部条目时才把内部 tar 流式解到临时缓存（按 mtime/size 失效、最多保留 3 个最近使用缓存、退出/启动时清理）。未使用标准后缀但内容为 tar 包裹的文件（如 `data.gz`）在列表识别后同样透明展开。
 - **进度解析**：`7zz -bsp1` 输出带退格符刷新的 `百分比% + 文件名` 或单独的 `0%`，`ProgressParser` 只识别这两种进度标记（忽略文件名/普通文本中的百分号），stdout/stderr 读取线程串行回调避免数据竞争；换算已处理字节/剩余时间。
-- **密码**：列表失败（`Headers Error` / `Enter password`）或条目带 `Encrypted = +` 时进入统一密码流程：先在后台逐个校验密码本候选，全部失败再弹窗循环校验（`promptValidPassword`），通过后按设置记住密码；错误密码映射为 `wrongPassword` / `passwordRequired`（不会误判为“已取消”）。混合加密 zip 只提取明文条目时无需密码。
+- **密码**：列表失败（`Headers Error` / `Enter password`）或条目带 `Encrypted = +` 时进入统一密码流程（`tryPasswordBookOrPrompt`）：先在后台逐个校验密码本候选，全部失败再弹窗循环校验（`promptValidPassword`），通过后按设置记住密码；错误密码映射为 `wrongPassword` / `passwordRequired`（不会误判为“已取消”）。混合加密 zip 只提取明文条目时无需密码。所有密码弹窗都不预填已保存密码。
+- **退出码与取消**：`RunOutcome` 同时记录退出码与终止原因；密码问题先于取消判定（无密码时 7zz 可能以 255 退出），信号终止（如取消时 `terminate()`）统一映射为 `.cancelled`。异常 7zz 输出流式并发读取，避免 stderr 管道写满导致死锁。
 - **共享规则**：归档后缀表、基名/唯一文件名、路径规范化集中在 `ArchiveNaming`；Finder 动作名与路径编码集中在 `FinderProtocol`；错误类型在 `SevenZipError`，使快速查看扩展无需编入 7zz 子进程封装。展示树过滤/排序（`ArchiveTreeBuilder`）与清理根路径（`ArchiveInfo.junkRootPaths`）为纯逻辑，由 `--selftest` 覆盖。
-- **键盘操作**：快捷键定义集中在 `Shortcuts.swift`（主菜单、按钮提示、快捷键速查共用；`--selftest` 检查无冲突且与菜单一致）。`SupportViews.swift` 提供 `FocusableButton / FocusablePopUpButton / FocusableSlider / FocusableStepper`（重写 `acceptsFirstResponder` / `canBecomeKeyView`，不依赖系统「全键盘控制」设置；空格触发按钮；绘制统一焦点环）、`KeyLoop.connect`（手动串 Tab 循环）、`KeyTableView`（空格/回车/删除/⌘A 回调）与 `TabNavigatingTextView`（Tab 离开多行编辑器）。主窗口专属菜单动作只在 key window 是主窗口且未弹 sheet 时生效，避免在设置/对话框的文本框中误触主窗口操作；进度面板的取消由「取消当前操作」⌘. 与本地事件监视器的 Esc 共同触发。
-- **tar.* 透明处理**：`.tar.gz` / `.tar.bz2` / `.tar.xz` / `.tar.zst` 等按后缀直接 `7zz x -so` 流式解出内部 `.tar` 到临时缓存（按 mtime/size 失效，替换/失败/退出时清理，启动时清理 24 小时前的遗留缓存），列表、解压与预览都直接针对内部 tar 执行；修改类操作先做纯后缀判定再拒绝，不会触发无谓解包。
+- **键盘操作**：快捷键定义集中在 `Shortcuts.swift`（主菜单、按钮提示、快捷键速查共用；`--selftest` 检查无冲突且与菜单一致）。`FocusableControls.swift` 提供 `FocusableButton / FocusablePopUpButton / FocusableSlider / FocusableStepper`（重写 `acceptsFirstResponder` / `canBecomeKeyView`，不依赖系统「全键盘控制」设置；空格触发按钮；绘制统一焦点环）、`KeyLoop.connect`（手动串 Tab 循环）、`KeyTableView`（空格/回车/删除/⌘A 回调）与 `TabNavigatingTextView`（Tab 离开多行编辑器）。主窗口专属菜单动作只在 key window 是主窗口且未弹 sheet 时生效，避免在设置/对话框的文本框中误触主窗口操作；进度面板的取消由「取消当前操作」⌘. 与本地事件监视器的 Esc 共同触发。
+- **tar.* 透明处理**：列表走 `libarchive` 快速路径（失败时回退到 `7zz l` 列表 + 内部 tar 列表）；解压与预览在需要内部条目时用 `7zz x -so` 流式解出内部 `.tar` 到临时缓存（按 mtime/size 失效、LRU 保留最近 3 个、退出时清理、启动时清理 24 小时前遗留文件）；修改类操作先做纯后缀判定再拒绝，不会触发无谓解包。
 - **修改压缩包**：删除 / 清理 / 重命名通过 `7zz d` / `rn` 完成（仅 7z / zip / tar 等支持修改的格式；tar.gz 等会给出提示）；加密 7z 会带 `-p` 密码；所有条目/源文件名参数前统一加 `--`，防止以 `-` 开头的名称被 7zz 当作开关。
-- **扩展通信**：Finder 扩展只负责构建菜单，点击后用 `NSWorkspace.open` 打开 `sevenzip://action/<name>?paths=<base64url JSON>`（scheme 必须以字母开头，不能是 `7zipgui`）；主应用启动时通过 `LSSetDefaultHandlerForURLScheme` 注册处理者。
+- **扩展通信与 URL 回调安全**：Finder 扩展只负责构建菜单，点击后用 `NSWorkspace.open` 打开 `sevenzip://action/<name>?paths=<base64url JSON>`（scheme 必须以字母开头，不能是 `7zipgui`）；主应用启动时通过 `LSSetDefaultHandlerForURLScheme` 注册处理者。`ActionRouter` 只接受已存在的绝对路径、标准化并去重；来自 URL 的所有写操作都要用户确认；快捷解压统一使用 `.rename` 覆盖策略，绝不静默覆盖已有文件。
+- **单一事实源**：内置压缩包后缀顺序集中在 `ArchiveNaming.archiveExtensionOrder`，`FileTypeCatalog.builtin`、归档判定、过滤器与 `Formatting` 种类文本均由此派生；`Resources/Info.plist` 的 `CFBundleShortVersionString` 与 `ZIP7EngineVersion` 由 `build.sh` 生成 `BuildInfo.swift`；自测校验主 Info.plist 文档类型后缀集合与 `FileTypeCatalog` 一致、三个 plist 版本号一致。
+- **测试与发布分离**：自测和离屏截图工具在 `Tests/` 中独立编译为 `build/bin/7ZipGUI-tests`，正式 App 的 `main.swift` 只启动 GUI；`ZIP7_7ZZ_PATH` 环境变量覆盖仅测试/调试构建有效，正式构建只信任 App 内置 `7zz`。
 - **快速查看**：Quick Look 扩展运行在沙盒中，沙盒禁止其执行内嵌的 `7zz`（`access(X_OK)` / `Process` 启动均被拒绝，返回 EPERM），因此扩展链接 macOS 自带的 `libarchive`（`/usr/lib/libarchive.2.dylib`），在进程内直接解析原压缩包并复用同一套目录树/统计逻辑（`assembleArchiveInfo`）。支持 zip、7z、rar、tar、tar.gz/bz2/xz/zst 及单文件 gz/bz2/xz/zst 等；加密文件头的 7z 会提示需在主应用中输入密码。`archive_entry_pathname_utf8` 通过 `dlsym` 运行时查找，旧系统缺失时回退到 `archive_entry_pathname`。
-- **设置存储**：`~/Library/Application Support/7ZipGUI/settings.json`（权限 0600），包含通用选项、压缩排除规则、解压/压缩密码本与当前加密密码（密码本在界面中以掩码显示；`lastCompressionOptions` 不再保存密码，旧版设置加载时会自动清除）。
+- **设置存储**：`~/Library/Application Support/7ZipGUI/settings.json`（权限 0600，带 `schemaVersion`），包含通用选项、压缩排除规则、解压/压缩密码本与当前加密密码（密码本在界面中以掩码显示；`lastCompressionOptions` 不再保存密码，旧版设置加载时会自动清除）。修改后内存立即生效、写盘防抖 250ms 异步执行（退出前同步 `flush`），写盘失败会提示用户；JSON 损坏时先备份为 `settings.corrupt-<时间>.json` 再使用默认设置并在启动后提示。
+- **性能与界面细节**：预览选中项 120ms 防抖并终止上一次预览进程；文件图标按扩展名缓存且共享 `NSImage` 不再被改写尺寸；`ArchiveNode.kind` 按需计算一次；文件类型窗口预计算 UTI/当前默认应用显示名，应用关联时显示进度；仅成功操作才触发 `.archivesDidChange`（携带压缩包 URL 与来源窗口），避免重复/无关刷新；压缩失败的残片清理只删除目标与纯数字分卷（`.001` 等），不会误删同前缀用户文件。
 
 ## 已知限制
 
 - 界面与资源为原创实现，仅参考 FastZip 的交互布局，不包含其任何代码或图标资源。
-- Finder 扩展与快速查看扩展使用 **ad-hoc 签名**，本机自用无问题；如需对外分发，请使用 Developer ID 签名并公证（`codesign` / `notarytool`），App Store 上架则需改为沙盒主应用并补充相应 entitlements。
+- Finder 扩展与快速查看扩展使用 **ad-hoc 签名**，本机自用无问题；如需对外分发，请使用 `scripts/package-release.sh`（Developer ID 签名 + notarytool 公证 + staple + zip），App Store 上架则需改为沙盒主应用并补充相应 entitlements。
+- 密码通过 `7zz -p<密码>` 命令行参数传递，本机其他进程/用户可通过 `ps` 看到（7zz CLI 的固有限制）；密码本与当前加密密码保存在权限 0600 的 `settings.json` 中（未使用 Keychain：ad-hoc 签名下 Keychain ACL 不稳定），仅适合本机自用；密码本列表以掩码显示。
 - RAR 仅支持解压（7-Zip 本身不支持压缩 RAR）；`.tar.gz` 等只读，不支持向其中添加/删除条目。
 - 压缩包内名称含通配符字符（`*`、`?`）时，单条目提取可能按 7zz 通配符规则匹配。
 - 仅支持官方 7-Zip 支持的格式；不支持 APFS 加密、DMG 写操作等。
 - 文件类型关联通过 LaunchServices（`NSWorkspace.setDefaultApplication`）设置：取消勾选时若 macOS 拒绝改回系统自带应用（如归档实用工具、磁盘工具）或该类型没有其他候选应用（例如新关联的自定义动态 UTI 只有本应用一个候选），会保留勾选并在状态栏提示，可在访达「显示简介 → 打开方式」中手动更改；已添加的自定义后缀可直接删除（从本应用类型列表和识别范围移除，系统默认打开方式仍需手动更改）。Finder 右键「解压」菜单仍只识别内置压缩包类型，自定义后缀可通过双击、拖入主窗口或「用 7-Zip GUI 打开」访问。
 - 密码本与当前加密密码保存在权限 0600 的 `settings.json` 中（未使用 Keychain：ad-hoc 签名下 Keychain ACL 不稳定），仅适合本机自用；密码本列表已改为掩码显示。
+- 来自 URL scheme 的写操作需要用户确认（安全策略），因此 Finder 右键执行首次会多一次确认步骤；`--snapshot` / `--selftest` 仅存在于测试二进制 `build/bin/7ZipGUI-tests`，正式 App 不提供这两个参数。
+- 界面文案目前仍为中文硬编码，尚未接入 `NSLocalizedString` / `Localizable.strings`；多数表单窗口仍使用手算 frame 布局（尚未统一迁移 Auto Layout）。
 
 ## 许可与致谢
 
+- 本仓库原创代码采用 MIT 许可，见根目录 `LICENSE`。
 - 内嵌的 7-Zip 26.06（`7zz`）版权归 Igor Pavlov 所有，以 GNU LGPL 为主许可，部分代码使用 unRAR restriction 与 BSD 许可；分发时请保留 `Contents/Resources/License-7zip.txt` 与 `readme-7zip.txt`。详见 [7-Zip 官网](https://www.7-zip.org/)。
 - 界面交互设计参考 [FastZip](https://www.better365.cn/fastzip.html)（Better365）。

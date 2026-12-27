@@ -170,25 +170,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController, NST
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard row < entries.count, let colID = tableColumn?.identifier.rawValue else { return nil }
         let node = entries[row]
-        let id = NSUserInterfaceItemIdentifier("Cell-\(colID)")
-        let cell: NSTableCellView
-        if let reused = tableView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView {
-            cell = reused
-        } else {
-            cell = NSTableCellView(frame: .zero)
-            cell.identifier = id
-            let tf = NSTextField(labelWithString: "")
-            tf.translatesAutoresizingMaskIntoConstraints = false
-            tf.lineBreakMode = .byTruncatingMiddle
-            tf.font = NSFont.systemFont(ofSize: 12)
-            cell.addSubview(tf)
-            cell.textField = tf
-            NSLayoutConstraint.activate([
-                tf.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
-                tf.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
-                tf.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            ])
-        }
+        let cell = LabelCellFactory.makeCell(in: tableView, identifier: "Cell-\(colID)")
         switch colID {
         case "name":
             let depth = max(0, node.path.split(separator: "/").count - 1)

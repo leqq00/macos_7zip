@@ -60,6 +60,7 @@ final class ProgressPanelController {
         cancelButton.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "取消")
         cancelButton.contentTintColor = .secondaryLabelColor
         cancelButton.toolTip = "取消（\(Shortcuts.cancelOperation.display) 或 Esc）"
+        cancelButton.setAccessibilityLabel("取消当前操作")
         cancelButton.target = self
         cancelButton.action = #selector(cancelClicked)
         cancelButton.translatesAutoresizingMaskIntoConstraints = false

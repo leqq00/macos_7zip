@@ -68,15 +68,51 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         super.init(window: win)
         buildUI(width: width, height: height)
         reloadFromSettings()
+        // 外部（压缩对话框等）修改设置时同步界面，避免设置窗口显示陈旧状态
+        settingsObserver = NotificationCenter.default.addObserver(forName: SettingsStore.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.syncExternalChanges()
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit {
+        if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
+    }
+
+    /// 仅同步未在编辑中的控件：正在输入的文本框不被覆盖，避免打断光标与输入。
+    private func syncExternalChanges() {
+        guard window?.isVisible == true else { return }
+        let s = settings
+        for toggle in toggles {
+            checkboxRefs[toggle.key]?.state = s[keyPath: toggle.keyPath] ? .on : .off
+        }
+        if window?.firstResponder !== threadsField, window?.firstResponder !== threadsStepper {
+            threadsField.integerValue = s.compressionThreads
+            threadsStepper.integerValue = s.compressionThreads
+        }
+        for book in books {
+            let fresh = book.read()
+            if fresh != book.passwords {
+                book.passwords = fresh
+                book.table.reloadData()
+            }
+        }
+        if window?.firstResponder !== encryptPasswordField {
+            encryptPasswordField.stringValue = s.encryptPassword
+        }
+        if window?.firstResponder !== excludeEditor.textView,
+           CompressionExclusions.parse(excludeEditor.textView.string) != s.compressExcludePatterns {
+            excludeEditor.setPatterns(s.compressExcludePatterns)
+        }
+    }
 
     private var settings: AppSettings { SettingsStore.shared.settings }
 
     private var checkboxRefs: [String: NSButton] = [:]
     private let threadsField = NSTextField()
     private let threadsStepper = FocusableStepper()
+    private var settingsObserver: NSObjectProtocol?
 
     private func buildUI(width: CGFloat, height: CGFloat) {
         let content = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: height))
@@ -420,7 +456,8 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             var failed: [String] = []
             var processed = Set<String>()
             var newAssociations: [FileTypeAssociation] = []
-            for (ext, _) in FileTypeCatalog.builtin {
+            for (index, (ext, _)) in FileTypeCatalog.builtin.enumerated() {
+                defaultStatusLabel.stringValue = "正在设置默认打开方式（\(index + 1)/\(FileTypeCatalog.builtin.count)）…"
                 guard let uti = FileTypeCatalog.contentType(for: ext)?.identifier else { continue }
                 if processed.contains(uti) {
                     // 共享同一 UTI 的后缀（如 zst/tzst、xz/txz）沿用同一关联结果
@@ -476,25 +513,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let list = books.first(where: { $0.table === tableView })?.passwords, row < list.count else { return nil }
-        let id = NSUserInterfaceItemIdentifier("PasswordCell")
-        let cell: NSTableCellView
-        if let reused = tableView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView {
-            cell = reused
-        } else {
-            cell = NSTableCellView(frame: .zero)
-            cell.identifier = id
-            let tf = NSTextField(labelWithString: "")
-            tf.translatesAutoresizingMaskIntoConstraints = false
-            tf.lineBreakMode = .byTruncatingMiddle
-            tf.font = NSFont.systemFont(ofSize: 12)
-            cell.addSubview(tf)
-            cell.textField = tf
-            NSLayoutConstraint.activate([
-                tf.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
-                tf.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
-                tf.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            ])
-        }
+        let cell = LabelCellFactory.makeCell(in: tableView, identifier: "PasswordCell")
         // 密码本只显示掩码，避免旁人从屏幕上直接看到明文密码
         cell.textField?.stringValue = "••••••••"
         return cell

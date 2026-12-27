@@ -2,81 +2,15 @@ import AppKit
 import CoreServices
 import UniformTypeIdentifiers
 
-/// 系统文件关联（LaunchServices）读写与批量应用。
-enum FileTypeAssociationManager {
-    static let bundleID = Bundle.main.bundleIdentifier ?? "com.zl.7zipgui"
-    static var appURL: URL { Bundle.main.bundleURL }
-
-    static func defaultHandler(forUTI uti: String) -> String? {
-        LSCopyDefaultRoleHandlerForContentType(uti as CFString, .all)?.takeRetainedValue() as String?
-    }
-
-    /// 当前默认打开某后缀的应用显示名（本应用显示 "7-Zip GUI"，无则 "无"）。
-    static func currentHandlerName(for ext: String) -> String {
-        guard let ut = FileTypeCatalog.contentType(for: ext) else { return "未知" }
-        guard let bid = defaultHandler(forUTI: ut.identifier) else { return "无" }
-        if bid == bundleID { return "7-Zip GUI" }
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid) {
-            let name = (Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
-                ?? (Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleName") as? String)
-                ?? url.deletingPathExtension().lastPathComponent
-            return name
-        }
-        return bid
-    }
-
-    static func currentHandler(for ext: String) -> String? {
-        guard let ut = FileTypeCatalog.contentType(for: ext) else { return nil }
-        return defaultHandler(forUTI: ut.identifier)
-    }
-
-    /// 把某后缀的默认打开方式设为本应用。
-    @MainActor
-    static func associate(ext: String) async -> Bool {
-        guard let ut = FileTypeCatalog.contentType(for: ext) else { return false }
-        do {
-            try await NSWorkspace.shared.setDefaultApplication(at: appURL, toOpen: ut)
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    /// 取消关联：仅当当前默认是本应用时，尝试恢复为记录的旧应用或其他候选应用。
-    /// 返回 true 表示当前已不再由本应用默认打开（含本来就不是本应用的情况）。
-    @MainActor
-    static func disassociate(ext: String, previousHandler: String?) async -> Bool {
-        guard let ut = FileTypeCatalog.contentType(for: ext) else { return true }
-        guard defaultHandler(forUTI: ut.identifier) == bundleID else { return true }
-        var candidates: [String] = []
-        if let prev = previousHandler, !prev.isEmpty, prev != bundleID { candidates.append(prev) }
-        let all = LSCopyAllRoleHandlersForContentType(ut.identifier as CFString, .all)?.takeRetainedValue() as? [String] ?? []
-        for h in all where h != bundleID && !candidates.contains(h) { candidates.append(h) }
-        for bid in candidates {
-            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid) else { continue }
-            do {
-                try await NSWorkspace.shared.setDefaultApplication(at: url, toOpen: ut)
-                return true
-            } catch {
-                continue
-            }
-        }
-        return false
-    }
-
-    /// 把配置中的后缀同步给 ArchiveNaming，使拖放/最近打开等主应用判定识别自定义后缀。
-    static func syncArchiveExtensions() {
-        let exts = SettingsStore.shared.settings.fileTypeAssociations.map(\.ext)
-        ArchiveNaming.extraArchiveExtensions = Set(exts)
-    }
-}
-
 /// 「文件类型关联」窗口：勾选/添加后缀并应用到系统默认打开方式。
 final class FileTypeWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
     private struct Row {
         var ext: String
         var enabled: Bool
         var custom: Bool
+        var uti: String?
+        /// 预计算「当前默认打开方式」显示名，避免表格滚动重绘时每行重复查询 LaunchServices。
+        var handlerName: String
     }
 
     private let tableView = KeyTableView()
@@ -128,14 +62,14 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         }
         // 勾选状态以系统当前默认打开方式为准（外部修改过默认应用时也能显示真实状态）；自定义后缀列表来自设置
         var list: [Row] = []
-        for (ext, _) in FileTypeCatalog.builtin {
-            let enabled = FileTypeAssociationManager.currentHandler(for: ext) == FileTypeAssociationManager.bundleID
-            list.append(Row(ext: ext, enabled: enabled, custom: false))
+        func makeRow(ext: String, custom: Bool) -> Row {
+            let uti = FileTypeCatalog.contentType(for: ext)?.identifier
+            let enabled = uti.flatMap { FileTypeAssociationManager.defaultHandler(forUTI: $0) } == FileTypeAssociationManager.bundleID
+            let name = uti.map { FileTypeAssociationManager.handlerName(forUTI: $0) } ?? "未知"
+            return Row(ext: ext, enabled: enabled, custom: custom, uti: uti, handlerName: name)
         }
-        for ext in customOrder {
-            let enabled = FileTypeAssociationManager.currentHandler(for: ext) == FileTypeAssociationManager.bundleID
-            list.append(Row(ext: ext, enabled: enabled, custom: true))
-        }
+        for (ext, _) in FileTypeCatalog.builtin { list.append(makeRow(ext: ext, custom: false)) }
+        for ext in customOrder { list.append(makeRow(ext: ext, custom: true)) }
         syncSharedUTIStates(&list)
         rows = list
         dirty = false
@@ -150,7 +84,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
     private func syncSharedUTIStates(_ list: inout [Row]) {
         var stateByUTI: [String: Bool] = [:]
         for i in list.indices {
-            guard let uti = FileTypeCatalog.contentType(for: list[i].ext)?.identifier else { continue }
+            guard let uti = list[i].uti else { continue }
             if let state = stateByUTI[uti] {
                 list[i].enabled = state
             } else {
@@ -360,7 +294,9 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
             guard proceed else { return }
         }
         addField.stringValue = ""
-        rows.append(Row(ext: ext, enabled: true, custom: true))
+        let uti = FileTypeCatalog.contentType(for: ext)?.identifier
+        let name = uti.map { FileTypeAssociationManager.handlerName(forUTI: $0) } ?? "未知"
+        rows.append(Row(ext: ext, enabled: true, custom: true, uti: uti, handlerName: name))
         dirty = true
         syncSharedUTIStates(&rows)
         tableView.reloadData()
@@ -421,8 +357,9 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
             var failedDisassociate: [String] = []
             var processed = Set<String>()
             var finalRows = snapshot
-            for row in snapshot {
-                guard let uti = FileTypeCatalog.contentType(for: row.ext)?.identifier else { continue }
+            for (index, row) in snapshot.enumerated() {
+                statusLabel.stringValue = "正在应用关联（\(index + 1)/\(snapshot.count)）…"
+                guard let uti = row.uti else { continue }
                 if processed.contains(uti) { continue }
                 processed.insert(uti)
                 let current = FileTypeAssociationManager.currentHandler(for: row.ext)
@@ -437,7 +374,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
                         associated += 1
                     } else {
                         failedAssociate.append(row.ext)
-                        for j in finalRows.indices where FileTypeCatalog.contentType(for: finalRows[j].ext)?.identifier == uti {
+                        for j in finalRows.indices where finalRows[j].uti == uti {
                             finalRows[j].enabled = isSelf
                         }
                     }
@@ -448,10 +385,18 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
                         prev.removeValue(forKey: uti)
                     } else {
                         failedDisassociate.append(row.ext)
-                        for j in finalRows.indices where FileTypeCatalog.contentType(for: finalRows[j].ext)?.identifier == uti {
+                        for j in finalRows.indices where finalRows[j].uti == uti {
                             finalRows[j].enabled = true
                         }
                     }
+                }
+            }
+            // 应用完成后一次性刷新「当前默认打开方式」列（而不是每次重绘都查询系统）
+            for i in finalRows.indices {
+                if let uti = finalRows[i].uti {
+                    finalRows[i].handlerName = FileTypeAssociationManager.handlerName(forUTI: uti)
+                    let nowEnabled = FileTypeAssociationManager.defaultHandler(forUTI: uti) == FileTypeAssociationManager.bundleID
+                    finalRows[i].enabled = nowEnabled
                 }
             }
             rows = finalRows
@@ -507,6 +452,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
             button.tag = row
             button.state = rows[row].enabled ? .on : .off
             button.isEnabled = !isApplying
+            button.setAccessibilityLabel("关联 .\(rows[row].ext)")
             return cell
         case "ext":
             let cell = labelCell(tableView, id: "FTExtCell")
@@ -521,7 +467,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
             return cell
         case "current":
             let cell = labelCell(tableView, id: "FTCurrentCell")
-            cell.textField?.stringValue = FileTypeAssociationManager.currentHandlerName(for: rows[row].ext)
+            cell.textField?.stringValue = rows[row].handlerName
             cell.textField?.font = NSFont.systemFont(ofSize: 12)
             cell.textField?.textColor = .secondaryLabelColor
             return cell
@@ -531,24 +477,8 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
     }
 
     private func labelCell(_ tableView: NSTableView, id: String) -> NSTableCellView {
-        let identifier = NSUserInterfaceItemIdentifier(id)
-        if let reused = tableView.makeView(withIdentifier: identifier, owner: nil) as? NSTableCellView {
-            reused.textField?.textColor = .labelColor
-            return reused
-        }
-        let cell = NSTableCellView(frame: .zero)
-        cell.identifier = identifier
-        let tf = NSTextField(labelWithString: "")
-        tf.translatesAutoresizingMaskIntoConstraints = false
-        tf.lineBreakMode = .byTruncatingTail
-        tf.font = NSFont.systemFont(ofSize: 12)
-        cell.addSubview(tf)
-        cell.textField = tf
-        NSLayoutConstraint.activate([
-            tf.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
-            tf.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
-            tf.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-        ])
+        let cell = LabelCellFactory.makeCell(in: tableView, identifier: id, lineBreakMode: .byTruncatingTail)
+        cell.textField?.textColor = .labelColor
         return cell
     }
 
@@ -569,11 +499,9 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         guard !isApplying, row >= 0, row < rows.count else { return }
         rows[row].enabled = on
         dirty = true
-        if let uti = FileTypeCatalog.contentType(for: rows[row].ext)?.identifier {
-            for i in rows.indices where i != row {
-                if FileTypeCatalog.contentType(for: rows[i].ext)?.identifier == uti {
-                    rows[i].enabled = on
-                }
+        if let uti = rows[row].uti {
+            for i in rows.indices where i != row && rows[i].uti == uti {
+                rows[i].enabled = on
             }
         }
         tableView.reloadData()

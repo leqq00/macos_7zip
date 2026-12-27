@@ -14,11 +14,17 @@ enum ArchiveNaming {
     /// 所有被视为「包裹 tar」的文件后缀（含点）。
     static let wrappedTarSuffixes: [String] = wrappedTarFormats.map(\.suffix)
 
-    /// 7z / zip 等常见归档扩展名（不含点）。
-    static let archiveExtensions: Set<String> = [
+    /// 单文件流式压缩后缀（含点）：不保存内部文件名，界面按外层文件名派生条目名。
+    static let singleCompressedSuffixes: [String] = [".gz", ".bz2", ".xz", ".zst", ".lzma", ".z"]
+
+    /// 内置压缩包后缀的规范顺序（唯一事实源：归档判定、文件类型目录、plist 一致性校验共用）。
+    static let archiveExtensionOrder: [String] = [
         "7z", "zip", "rar", "tar", "gz", "tgz", "bz2", "tbz", "tbz2", "xz", "txz", "zst", "tzst",
         "lzma", "cab", "iso", "wim", "arj", "lzh", "chm", "cpio", "rpm", "deb", "xar", "z", "jar", "apk",
     ]
+
+    /// 7z / zip 等常见归档扩展名（不含点）。
+    static let archiveExtensions: Set<String> = Set(archiveExtensionOrder)
 
     /// 已知归档后缀（含点，按长度从长到短，保证复合后缀优先匹配），用于替换压缩包扩展名。
     static let knownArchiveSuffixes: [String] = {
@@ -40,18 +46,39 @@ enum ArchiveNaming {
 
     /// 主应用根据「文件类型关联」配置注入的自定义后缀（小写、不含点）。
     /// 扩展进程（Finder / QuickLook）不设置该值，保持内置列表。
-    static var extraArchiveExtensions: Set<String> = []
+    /// 使用锁保护：列表/后台线程与主线程都会读取归档判定结果。
+    private static let extraLock = NSLock()
+    private static var _extraArchiveExtensions: Set<String> = []
+    static var extraArchiveExtensions: Set<String> {
+        get {
+            extraLock.lock()
+            defer { extraLock.unlock() }
+            return _extraArchiveExtensions
+        }
+        set {
+            extraLock.lock()
+            _extraArchiveExtensions = newValue
+            extraLock.unlock()
+        }
+    }
 
     /// 是否为压缩包（主应用打开、Finder 菜单判定的统一入口）。
     static func isArchiveFile(_ url: URL) -> Bool {
         isArchiveFileName(url.lastPathComponent)
     }
 
+    static func isArchiveExtension(_ ext: String) -> Bool {
+        let lower = ext.lowercased()
+        if archiveExtensions.contains(lower) { return true }
+        extraLock.lock()
+        defer { extraLock.unlock() }
+        return _extraArchiveExtensions.contains(lower)
+    }
+
     static func isArchiveFileName(_ name: String) -> Bool {
         let lower = name.lowercased()
         if wrappedTarFormats.contains(where: { lower.hasSuffix($0.suffix) }) { return true }
-        let ext = (name as NSString).pathExtension.lowercased()
-        return archiveExtensions.contains(ext) || extraArchiveExtensions.contains(ext)
+        return isArchiveExtension((name as NSString).pathExtension)
     }
 
     /// 去掉归档扩展名后的基名（如 "a.tar.gz" → "a"）；没有扩展名时返回原名。

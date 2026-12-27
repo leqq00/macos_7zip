@@ -36,9 +36,9 @@ enum ArchiveFilter: Int, CaseIterable {
     private static let imageExts: Set<String> = ["png", "jpg", "jpeg", "gif", "bmp", "webp", "tiff", "tif", "heic", "heif", "svg", "ico", "icns", "psd", "raw"]
     private static let docExts: Set<String> = ["txt", "md", "markdown", "rtf", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key", "json", "xml", "plist", "csv", "html", "htm", "yml", "yaml", "epub"]
     private static let mediaExts: Set<String> = ["mp3", "wav", "flac", "aac", "m4a", "ogg", "mp4", "mov", "mkv", "avi", "webm", "m4v", "wmv", "flv", "mpg", "mpeg"]
-    /// 与归档判定共用同一份扩展名表（含用户自定义压缩包后缀），另保留镜像文件 dmg 作为「压缩包」分类。
-    private static var archiveExts: Set<String> {
-        ArchiveNaming.archiveExtensions.union(ArchiveNaming.extraArchiveExtensions).union(["dmg"])
+    /// 与归档判定共用同一份后缀表（含用户自定义压缩包后缀），另保留镜像文件 dmg 作为「压缩包」分类。
+    private static func isArchiveExtension(_ ext: String) -> Bool {
+        ext == "dmg" || ArchiveNaming.isArchiveExtension(ext)
     }
 
     func matches(_ node: ArchiveNode) -> Bool {
@@ -48,12 +48,12 @@ enum ArchiveFilter: Int, CaseIterable {
         case .images: return !node.isDirectory && ArchiveFilter.imageExts.contains((node.name as NSString).pathExtension.lowercased())
         case .documents: return !node.isDirectory && ArchiveFilter.docExts.contains((node.name as NSString).pathExtension.lowercased())
         case .media: return !node.isDirectory && ArchiveFilter.mediaExts.contains((node.name as NSString).pathExtension.lowercased())
-        case .archives: return !node.isDirectory && ArchiveFilter.archiveExts.contains((node.name as NSString).pathExtension.lowercased())
+        case .archives: return !node.isDirectory && ArchiveFilter.isArchiveExtension((node.name as NSString).pathExtension.lowercased())
         case .others:
             if node.isDirectory { return false }
             let ext = (node.name as NSString).pathExtension.lowercased()
             return !ArchiveFilter.imageExts.contains(ext) && !ArchiveFilter.docExts.contains(ext)
-                && !ArchiveFilter.mediaExts.contains(ext) && !ArchiveFilter.archiveExts.contains(ext)
+                && !ArchiveFilter.mediaExts.contains(ext) && !ArchiveFilter.isArchiveExtension(ext)
         }
     }
 }

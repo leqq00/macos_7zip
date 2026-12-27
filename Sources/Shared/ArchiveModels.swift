@@ -200,7 +200,8 @@ final class ArchiveNode: NSObject {
         super.init()
     }
 
-    var kind: String { kindString(forName: name, isDirectory: isDirectory) }
+    /// 种类文本按需计算一次后缓存：排序比较与列表渲染会反复读取，避免每次触发 UTType 本地化查询。
+    lazy var kind: String = kindString(forName: name, isDirectory: isDirectory)
 }
 
 /// 压缩包解析结果。
