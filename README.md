@@ -72,6 +72,51 @@
 - 不需要完整 Xcode，不需要 Node / 前端工具链
 - `Resources/bin/7zz`（已随仓库附带官方 7-Zip 26.06 arm64 版）；如需重新获取：`./scripts/fetch-7zz.sh`
 
+### 从 GitHub Releases 下载安装（普通用户）
+
+从 [Releases](https://github.com/leqq00/macos_7zip/releases) 下载 `7ZipGUI-<版本>-arm64.zip`，解压后把 `7ZipGUI.app` 拖入 `/Applications`。
+
+> 本项目**没有 Developer ID 证书**，Release 包使用 ad-hoc 签名，未经 Apple 公证。首次打开时 macOS Gatekeeper 可能提示「无法验证开发者」「已损坏，无法打开」或「应移到废纸篓」，这是签名/公证限制，不是应用损坏。
+
+**用命令解除隔离（推荐）**
+
+```bash
+# 1. 清除下载隔离属性（若应用不在 /Applications，把路径换成实际位置，如 ~/Downloads/7ZipGUI.app）
+xattr -dr com.apple.quarantine /Applications/7ZipGUI.app
+
+# 2. 启动应用
+open /Applications/7ZipGUI.app
+
+# 可选：确认 ad-hoc 签名结构完整
+codesign --verify --deep --strict /Applications/7ZipGUI.app
+```
+
+若提示权限不足，在命令前加 `sudo`：
+
+```bash
+sudo xattr -dr com.apple.quarantine /Applications/7ZipGUI.app
+```
+
+**图形界面放行（不执行命令时）**
+
+- 在 Finder 中按住 Control 点按 `7ZipGUI.app` → 选择「打开」→ 在弹窗中再次点「打开」；
+- 或打开 **系统设置 → 隐私与安全性 → 安全性**，在底部点击「仍要打开」，再确认打开。
+
+**注册访达扩展 / 快速查看（若右键菜单或空格预览未出现）**
+
+```bash
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+"$LSREGISTER" -f /Applications/7ZipGUI.app
+pluginkit -a /Applications/7ZipGUI.app/Contents/PlugIns/FinderExtension.appex
+pluginkit -a /Applications/7ZipGUI.app/Contents/PlugIns/QuickLookExtension.appex
+pluginkit -e use -i com.zl.7zipgui.FinderExtension
+pluginkit -a /Applications/7ZipGUI.app/Contents/PlugIns/QuickLookExtension.appex
+qlmanage -r
+killall Finder
+```
+
+如访达右键菜单仍未出现，请到 **系统设置 → 通用 → 登录项与扩展 → 访达扩展** 勾选「7-Zip GUI 访达扩展」。
+
 ### 构建
 
 ```bash
@@ -96,7 +141,7 @@ make test               # 编译（如需要）并运行独立测试二进制
 - **Finder 右键扩展**：若右键菜单未出现，打开 **系统设置 → 通用 → 登录项与扩展 → 访达扩展**（或「文件提供程序」/「扩展」区域），勾选 **7-Zip GUI 访达扩展**，然后重启访达（`killall Finder`）。也可用 `pluginkit -e use -i com.zl.7zipgui.FinderExtension` 启用。
 - **快速查看**：应用注册后自动生效；若未生效可执行 `qlmanage -r` 或重新注册应用。
 - **重新构建后**：扩展 UUID 会变化，重新运行 `./scripts/install.sh` 并重启访达以重新启用。
-- **对外分发**：`DEVELOPER_ID_APPLICATION="Developer ID Application: ..." NOTARY_PROFILE=... ./scripts/package-release.sh` 会使用 Developer ID 重新签名（Hardened Runtime + 时间戳）、公证、staple 并生成 zip。
+- **对外分发**：当前没有 Developer ID 证书，日常/Release 均为 ad-hoc 签名；`scripts/package-release.sh` 仅为将来取得 Developer ID 后预留（重新签名 + 公证 + staple + zip）。
 
 ### 自测与测试二进制
 
