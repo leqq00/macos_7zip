@@ -324,7 +324,7 @@ macos_7zip/
 ## 已知限制
 
 - 界面与资源为原创实现，仅参考 FastZip 的交互布局，不包含其任何代码或图标资源。
-- Finder 扩展与快速查看扩展使用 **ad-hoc 签名**，本机自用无问题；如需对外分发，请使用 `scripts/package-release.sh`（Developer ID 签名 + notarytool 公证 + staple + zip），App Store 上架则需改为沙盒主应用并补充相应 entitlements。
+- 当前项目**没有 Developer ID 证书**，Finder 扩展、快速查看扩展与主应用均使用 **ad-hoc 签名**，仅适合本机/内部自用；`scripts/package-release.sh`（Developer ID + notarytool + staple）是为将来取得证书预留的流程，目前不参与日常构建。App Store 上架需另行改为沙盒主应用并补充 entitlements。
 - 密码通过 `7zz -p<密码>` 命令行参数传递，本机其他进程/用户可通过 `ps` 看到（7zz CLI 的固有限制）；密码本与当前加密密码保存在权限 0600 的 `settings.json` 中（未使用 Keychain：ad-hoc 签名下 Keychain ACL 不稳定），仅适合本机自用；密码本列表以掩码显示。
 - RAR 仅支持解压（7-Zip 本身不支持压缩 RAR）；`.tar.gz` 等只读，不支持向其中添加/删除条目。
 - 压缩包内名称含通配符字符（`*`、`?`）时，单条目解压可能按 7zz 通配符规则匹配。

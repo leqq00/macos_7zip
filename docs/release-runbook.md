@@ -1,5 +1,7 @@
 # 发布 Runbook
 
+> **重要约束：当前项目没有 Developer ID 证书。** 日常发布/自用请只执行第 1 节与第 4 节（ad-hoc 构建 + `scripts/install.sh` + 本地验证），第 2 节「正式签名与公证」保留给未来取得 Developer ID 后使用；目前不要把它当作发布前置条件。CI 也只做 ad-hoc 构建与测试。
+
 ## 1. 发布前检查
 
 ```bash

@@ -8,6 +8,12 @@
 项目包含主应用（非沙盒）+ Finder Sync 扩展（沙盒）+ Quick Look 扩展（沙盒）以及内嵌 `7zz` 可执行文件。
 本地开发使用 Command Line Tools 直接构建；对外分发需要 Developer ID 签名与公证。早期 `build.sh` 使用 ad-hoc 签名并直接修改 LaunchServices / PlugInKit 注册状态，构建与安装耦合。
 
+## 约束（当前已知）
+
+- **本项目当前没有 Developer ID 证书**（也没有可用的公证凭据），因此 `scripts/package-release.sh` 目前仅作为未来有证书时的预留流程，不得假设已经具备对外分发/公证能力；
+- 本机与 CI 的实际构建路径始终是 **ad-hoc 签名**：`./build.sh` → `./scripts/install.sh`；不执行 `notarytool` / `stapler`；
+- Keychain 迁移同样依赖正式签名，当前不实施（见 ADR 0002）。
+
 ## 决策
 
 1. **构建只产出产物**：`build.sh` 负责编译、组装、ad-hoc 签名、校验 7zz 架构与 SHA-256、生成 `BuildInfo.swift`，不调用 `lsregister` / `pluginkit`。
