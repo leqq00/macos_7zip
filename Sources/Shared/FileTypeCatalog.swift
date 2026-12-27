@@ -1,0 +1,62 @@
+import Foundation
+import UniformTypeIdentifiers
+
+/// 单个文件类型的关联配置项。
+struct FileTypeAssociation: Codable, Equatable {
+    /// 小写后缀（不含点），如 "7z"、"cbz"。
+    var ext: String
+    /// 是否关联（即由 7-Zip GUI 作为默认打开方式）。
+    var enabled: Bool
+}
+
+/// 文件类型目录：内置压缩包类型表 + 自定义后缀的规范化/校验/识别。
+enum FileTypeCatalog {
+    /// 内置类型（顺序稳定）：后缀 + 中文说明。
+    static let builtin: [(ext: String, title: String)] = [
+        ("7z", "7-Zip 归档"), ("zip", "ZIP 归档"), ("rar", "RAR 归档"), ("tar", "TAR 归档"),
+        ("gz", "GZIP 归档"), ("tgz", "TAR.GZ 归档"), ("bz2", "BZIP2 归档"), ("tbz", "TAR.BZ2 归档"),
+        ("tbz2", "TAR.BZ2 归档"), ("xz", "XZ 归档"), ("txz", "TAR.XZ 归档"), ("zst", "Zstandard 归档"),
+        ("tzst", "TAR.ZST 归档"), ("lzma", "LZMA 归档"), ("cab", "CAB 归档"), ("iso", "光盘映像"),
+        ("wim", "Windows 映像"), ("arj", "ARJ 归档"), ("lzh", "LZH 归档"), ("chm", "CHM 帮助文件"),
+        ("cpio", "CPIO 归档"), ("rpm", "RPM 包"), ("deb", "Debian 包"), ("xar", "XAR 归档"),
+        ("z", "compress 归档"), ("jar", "Java 归档"), ("apk", "Android 应用包"),
+    ]
+    static let builtinExtensions: [String] = builtin.map(\.ext)
+    static let builtinSet: Set<String> = Set(builtinExtensions)
+
+    /// 规范化用户输入的后缀：去空白、去前导 `*.` / `.`、转小写；非法（空、含点/空格/路径符、过长）返回 nil。
+    static func normalizeExtension(_ raw: String) -> String? {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if s.hasPrefix("*.") { s.removeFirst(2) } else if s.hasPrefix(".") { s.removeFirst() }
+        guard !s.isEmpty, s.count <= 16 else { return nil }
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789_-+")
+        guard s.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
+        guard let first = s.first, first.isASCII, first.isLetter || first.isNumber else { return nil }
+        return s
+    }
+
+    static func isBuiltin(_ ext: String) -> Bool { builtinSet.contains(ext.lowercased()) }
+
+    /// 是否为系统已注册、但不属于归档/压缩包的后缀（如 png、txt、app）。
+    /// 添加自定义后缀时用于提醒：把它当压缩包关联可能劫持普通文件的双击行为。
+    static func isKnownNonArchiveType(_ ext: String) -> Bool {
+        guard let normalized = normalizeExtension(ext),
+              let type = UTType(filenameExtension: normalized), !type.isDynamic else { return false }
+        return !type.conforms(to: .archive)
+    }
+
+    static func title(for ext: String) -> String {
+        builtin.first { $0.ext == ext.lowercased() }?.title ?? "自定义类型"
+    }
+
+    /// 后缀对应的 UTI（动态 UTI 对任意合法后缀也有效）。
+    static func contentType(for ext: String) -> UTType? {
+        guard let ext = normalizeExtension(ext) else { return nil }
+        return UTType(filenameExtension: ext)
+    }
+
+    /// 内置 + 自定义后缀（均小写）用于应用内识别压缩包。
+    static func allKnownExtensions(custom: [String]) -> Set<String> {
+        builtinSet.union(custom.compactMap { normalizeExtension($0) })
+    }
+}

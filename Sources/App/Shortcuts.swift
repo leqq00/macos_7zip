@@ -1,0 +1,374 @@
+import AppKit
+
+/// 一条快捷键定义。主菜单、按钮提示与「快捷键速查」共用同一份常量，避免各处文案不一致。
+struct KeyCombo: Equatable {
+    let key: String
+    let modifiers: NSEvent.ModifierFlags
+
+    init(_ key: String, _ modifiers: NSEvent.ModifierFlags = [.command]) {
+        self.key = key
+        self.modifiers = modifiers.intersection([.command, .option, .control, .shift])
+    }
+
+    /// 面向用户的符号表示（⌃⌥⇧⌘ 顺序 + 键名）。
+    var display: String {
+        var text = ""
+        if modifiers.contains(.control) { text += "⌃" }
+        if modifiers.contains(.option) { text += "⌥" }
+        if modifiers.contains(.shift) { text += "⇧" }
+        if modifiers.contains(.command) { text += "⌘" }
+        switch key {
+        case "\u{8}": text += "⌫"
+        case "\r": text += "↩"
+        case "\u{1b}": text += "⎋"
+        case "\t": text += "⇥"
+        case " ": text += "␣"
+        default:
+            text += key.count == 1 ? key.uppercased() : key
+        }
+        return text
+    }
+
+    /// 用于冲突检测的规范化标识。
+    var identity: String {
+        "\(modifiers.rawValue):\(key.lowercased())"
+    }
+}
+
+/// 全应用快捷键表。
+enum Shortcuts {
+    // 文件 / 通用
+    static let openArchive = KeyCombo("o")
+    static let newArchive = KeyCombo("n")
+    static let closeWindow = KeyCombo("w")
+    static let settings = KeyCombo(",")
+    static let hideApp = KeyCombo("h")
+    static let hideOthers = KeyCombo("h", [.command, .option])
+    static let quit = KeyCombo("q")
+    static let shortcutHelp = KeyCombo("/")
+
+    // 编辑
+    static let undo = KeyCombo("z")
+    static let redo = KeyCombo("z", [.command, .shift])
+    static let cut = KeyCombo("x")
+    static let copy = KeyCombo("c")
+    static let paste = KeyCombo("v")
+    static let selectAll = KeyCombo("a")
+
+    // 显示
+    static let togglePreview = KeyCombo("p", [.command, .option])
+    static let listView = KeyCombo("1")
+    static let gridView = KeyCombo("2")
+    static let refresh = KeyCombo("r")
+    static let toggleSortDirection = KeyCombo("d", [.command, .option])
+
+    // 排序
+    static let sortByName = KeyCombo("n", [.control, .command])
+    static let sortBySize = KeyCombo("s", [.control, .command])
+    static let sortByDate = KeyCombo("d", [.control, .command])
+    static let sortByKind = KeyCombo("k", [.control, .command])
+
+    // 操作
+    static let preview = KeyCombo("y")
+    static let extract = KeyCombo("e")
+    static let extractAll = KeyCombo("e", [.command, .shift])
+    static let addFiles = KeyCombo("a", [.command, .shift])
+    static let delete = KeyCombo("\u{8}")
+    static let clean = KeyCombo("k", [.command, .shift])
+    static let rename = KeyCombo("r", [.command, .option])
+    static let reveal = KeyCombo("r", [.command, .shift])
+    static let cancelOperation = KeyCombo(".")
+
+    // 窗口
+    static let minimize = KeyCombo("m")
+
+    /// 「文件 → 打开最近 → 清除菜单」
+    static let clearRecent = KeyCombo("\u{8}", [.command, .option])
+
+    // 窗口内按钮快捷键（不属于主菜单，仅在对应窗口内生效）
+    static let settingsSetDefault = KeyCombo("d")
+    static let settingsFileTypes = KeyCombo("f", [.command, .shift])
+    static let fileTypesSelectAll = KeyCombo("a", [.command, .option])
+    static let fileTypesSelectNone = KeyCombo("n", [.command, .option])
+    static let fileTypesSelectBuiltin = KeyCombo("b", [.command, .option])
+    static let fileTypesDeleteCustom = KeyCombo("\u{8}")
+    static let fileTypesApply = KeyCombo("\r")
+
+    /// 过滤器快捷键：⌃⌘1 … ⌃⌘7，顺序与 ArchiveFilter.allCases 一致。
+    static func filter(_ index: Int) -> KeyCombo {
+        KeyCombo("\(index + 1)", [.control, .command])
+    }
+
+    /// 打开最近：⌥⌘1 … ⌥⌘9。
+    static func recent(_ number: Int) -> KeyCombo {
+        KeyCombo("\(number)", [.command, .option])
+    }
+
+    /// 主菜单所有快捷键（含动态的过滤与最近打开），用于唯一性检查。
+    static var menuCombos: [(title: String, combo: KeyCombo)] {
+        var list: [(String, KeyCombo)] = [
+            ("打开压缩包…", openArchive),
+            ("压缩文件或文件夹…", newArchive),
+            ("关闭窗口", closeWindow),
+            ("设置…", settings),
+            ("隐藏 7-Zip GUI", hideApp),
+            ("隐藏其他", hideOthers),
+            ("退出 7-Zip GUI", quit),
+            ("快捷键速查…", shortcutHelp),
+            ("撤销", undo),
+            ("重做", redo),
+            ("剪切", cut),
+            ("拷贝", copy),
+            ("粘贴", paste),
+            ("全选", selectAll),
+            ("显示/隐藏预览", togglePreview),
+            ("列表视图", listView),
+            ("网格视图", gridView),
+            ("刷新", refresh),
+            ("按名称排序", sortByName),
+            ("按大小排序", sortBySize),
+            ("按修改日期排序", sortByDate),
+            ("按种类排序", sortByKind),
+            ("切换排序方向", toggleSortDirection),
+            ("预览所选文件", preview),
+            ("提取…", extract),
+            ("全部解压…", extractAll),
+            ("添加文件…", addFiles),
+            ("删除", delete),
+            ("清理", clean),
+            ("重命名…", rename),
+            ("在访达中显示压缩包", reveal),
+            ("取消当前操作", cancelOperation),
+            ("清除最近菜单", clearRecent),
+            ("最小化", minimize),
+        ]
+        for (i, f) in ArchiveFilter.allCases.enumerated() {
+            list.append(("过滤器：\(f.title)", filter(i)))
+        }
+        for n in 1...9 {
+            list.append(("打开最近 \(n)", recent(n)))
+        }
+        return list
+    }
+
+    /// 返回重复的快捷键描述；为空表示无冲突。
+    static func duplicateCombos(in combos: [(title: String, combo: KeyCombo)]) -> [String] {
+        var seen: [String: [String]] = [:]
+        for entry in combos {
+            seen[entry.combo.identity, default: []].append(entry.title)
+        }
+        return seen.filter { $0.value.count > 1 }
+            .map { "\($0.value.joined(separator: " / ")) = \($0.value.count) 次" }
+            .sorted()
+    }
+
+    /// 窗口内按钮快捷键的唯一性检查（设置窗口与文件类型窗口各自一组）。
+    static var windowCombos: [(window: String, combo: KeyCombo)] {
+        [
+            ("设置：设为默认解压工具", settingsSetDefault),
+            ("设置：文件类型关联…", settingsFileTypes),
+            ("文件类型：全选", fileTypesSelectAll),
+            ("文件类型：全不选", fileTypesSelectNone),
+            ("文件类型：全选内置", fileTypesSelectBuiltin),
+            ("文件类型：删除自定义", fileTypesDeleteCustom),
+            ("文件类型：应用关联", fileTypesApply),
+        ]
+    }
+}
+
+/// 可被 Tab 聚焦并用方向键 / PageUp / PageDown / Home / End 滚动的滚动视图（快捷键速查面板用）。
+final class HelpScrollView: NSScrollView {
+    override var acceptsFirstResponder: Bool { true }
+    override var canBecomeKeyView: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        focusRingType = .none
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        FocusRing.draw(in: self)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if mods.isEmpty {
+            switch event.keyCode {
+            case 125: scrollBy(40); return
+            case 126: scrollBy(-40); return
+            case 121: scrollBy(bounds.height - 40); return
+            case 116: scrollBy(-(bounds.height - 40)); return
+            case 115: scrollTo(y: 0); return
+            case 119: scrollToEnd(); return
+            default: break
+            }
+        }
+        super.keyDown(with: event)
+    }
+
+    private var maxScrollY: CGFloat {
+        guard let doc = documentView else { return 0 }
+        return max(0, doc.bounds.height - contentView.bounds.height)
+    }
+
+    private func scrollBy(_ dy: CGFloat) {
+        scrollTo(y: contentView.bounds.origin.y + dy)
+    }
+
+    private func scrollTo(y: CGFloat) {
+        let clamped = max(0, min(maxScrollY, y))
+        contentView.scroll(to: NSPoint(x: contentView.bounds.origin.x, y: clamped))
+        reflectScrolledClipView(contentView)
+    }
+
+    private func scrollToEnd() {
+        scrollTo(y: maxScrollY)
+    }
+}
+
+/// 「快捷键速查」面板的内容与视图（帮助菜单与 --snapshot 截图共用）。
+struct ShortcutHelpSection {
+    let title: String
+    let rows: [(action: String, keys: String)]
+}
+
+enum ShortcutHelp {
+    static let sections: [ShortcutHelpSection] = [
+        ShortcutHelpSection(title: "文件与通用", rows: [
+            ("打开压缩包…", Shortcuts.openArchive.display),
+            ("压缩文件或文件夹…", Shortcuts.newArchive.display),
+            ("设置…", Shortcuts.settings.display),
+            ("关闭窗口", Shortcuts.closeWindow.display),
+            ("快捷键速查…", Shortcuts.shortcutHelp.display),
+            ("退出 7-Zip GUI", Shortcuts.quit.display),
+        ]),
+        ShortcutHelpSection(title: "浏览与显示", rows: [
+            ("列表视图", Shortcuts.listView.display),
+            ("网格视图", Shortcuts.gridView.display),
+            ("显示 / 隐藏预览", Shortcuts.togglePreview.display),
+            ("预览所选文件", "\(Shortcuts.preview.display) 或 空格"),
+            ("刷新", Shortcuts.refresh.display),
+            ("按名称排序", Shortcuts.sortByName.display),
+            ("按大小排序", Shortcuts.sortBySize.display),
+            ("按修改日期排序", Shortcuts.sortByDate.display),
+            ("按种类排序", Shortcuts.sortByKind.display),
+            ("切换升序 / 降序", Shortcuts.toggleSortDirection.display),
+        ]),
+        ShortcutHelpSection(title: "过滤器", rows: ArchiveFilter.allCases.enumerated().map {
+            ($0.element.title, Shortcuts.filter($0.offset).display)
+        }),
+        ShortcutHelpSection(title: "操作", rows: [
+            ("提取所选文件…", Shortcuts.extract.display),
+            ("全部解压…", Shortcuts.extractAll.display),
+            ("添加文件…", Shortcuts.addFiles.display),
+            ("删除所选条目", "\(Shortcuts.delete.display) 或 Delete"),
+            ("清理系统隐藏文件", Shortcuts.clean.display),
+            ("重命名…", Shortcuts.rename.display),
+            ("在访达中显示压缩包", Shortcuts.reveal.display),
+            ("取消当前操作", "\(Shortcuts.cancelOperation.display) 或 Esc"),
+        ]),
+        ShortcutHelpSection(title: "主窗口键盘操作", rows: [
+            ("移动选择", "↑ ↓ ← →"),
+            ("展开 / 折叠目录（列表）", "← → 或 ↩"),
+            ("预览选中文件", "空格 或 ↩"),
+            ("全选", "⌘A"),
+            ("首项 / 末项", "Home / End"),
+            ("翻页", "Page Up / Page Down"),
+            ("打开最近第 1–9 项", "⌥⌘1 … ⌥⌘9"),
+            ("清除最近打开菜单", Shortcuts.clearRecent.display),
+        ]),
+        ShortcutHelpSection(title: "对话框与表单", rows: [
+            ("确认 / 执行主操作", "↩"),
+            ("取消 / 关闭", "Esc"),
+            ("在控件间切换", "Tab / ⇧Tab"),
+            ("按下按钮 / 切换勾选", "空格"),
+            ("调整选项 / 弹出菜单", "方向键"),
+        ]),
+        ShortcutHelpSection(title: "设置窗口", rows: [
+            ("设为默认解压工具", Shortcuts.settingsSetDefault.display),
+            ("文件类型关联…", Shortcuts.settingsFileTypes.display),
+            ("完成并关闭", "Esc 或 ⌘W"),
+            ("密码本：添加输入框内容", "↩"),
+            ("密码本：删除选中密码", "⌫ 或 ⌘⌫"),
+            ("排除规则编辑器：离开文本框", "Tab / ⇧Tab"),
+        ]),
+        ShortcutHelpSection(title: "文件类型关联窗口", rows: [
+            ("切换当前行勾选", "空格 或 ↩"),
+            ("全选 / 全不选", "\(Shortcuts.fileTypesSelectAll.display) / \(Shortcuts.fileTypesSelectNone.display)"),
+            ("全选内置", Shortcuts.fileTypesSelectBuiltin.display),
+            ("删除自定义后缀", Shortcuts.fileTypesDeleteCustom.display),
+            ("应用关联", Shortcuts.fileTypesApply.display),
+            ("完成并关闭", "Esc"),
+        ]),
+    ]
+
+    static func attributedText() -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.tabStops = [NSTextTab(textAlignment: .left, location: 292)]
+        paragraph.defaultTabInterval = 292
+        paragraph.paragraphSpacing = 3
+        let titleAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: paragraph,
+        ]
+        let actionAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 12),
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: paragraph,
+        ]
+        let keyAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium),
+            .foregroundColor: NSColor.controlAccentColor,
+            .paragraphStyle: paragraph,
+        ]
+        for (i, section) in sections.enumerated() {
+            if i > 0 {
+                result.append(NSAttributedString(string: "\n", attributes: actionAttrs))
+            }
+            result.append(NSAttributedString(string: section.title + "\n", attributes: titleAttrs))
+            for row in section.rows {
+                result.append(NSAttributedString(string: row.action + "\t", attributes: actionAttrs))
+                result.append(NSAttributedString(string: row.keys + "\n", attributes: keyAttrs))
+            }
+        }
+        return result
+    }
+
+    static func makeAccessoryView() -> HelpScrollView {
+        let width: CGFloat = 500
+        let height: CGFloat = 440
+        let scroll = HelpScrollView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.borderType = .bezelBorder
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        textView.isEditable = false
+        textView.isSelectable = false
+        textView.drawsBackground = false
+        textView.textContainerInset = NSSize(width: 10, height: 10)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        textView.textStorage?.setAttributedString(attributedText())
+        scroll.documentView = textView
+        return scroll
+    }
+
+    static func makeAlert() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "键盘快捷键"
+        alert.informativeText = "所有操作都可以通过键盘完成；以下为常用快捷键。"
+        alert.addButton(withTitle: "好")
+        let close = alert.addButton(withTitle: "关闭")
+        close.keyEquivalent = "\u{1b}"
+        let scroll = makeAccessoryView()
+        alert.accessoryView = scroll
+        // 焦点放在滚动区域：↑↓ / PageUp / PageDown 滚动速查表；回车点「好」，Esc 关闭
+        alert.window.initialFirstResponder = scroll
+        return alert
+    }
+}
