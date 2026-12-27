@@ -327,7 +327,7 @@ enum Workflow {
     // MARK: - 密码交互（async/await 结构化流程）
 
     /// 反复弹窗要求输入密码，直到 `verify` 通过或用户取消；校验在后台队列执行。
-    private static func promptValidPassword<Value>(archive: URL, title: String,
+    private static func promptValidPassword<Value: Sendable>(archive: URL, title: String,
                                                    verify: @escaping (String) async -> Result<Value, Error>) async -> Result<(Value, String), Error> {
         var wrong = false
         while true {
@@ -351,7 +351,7 @@ enum Workflow {
     }
 
     /// 统一密码流程：先在后台逐个校验密码本候选，全部失败再弹窗循环校验。
-    private static func findPasswordOrPrompt<Value>(archive: URL, title: String, candidates: [String],
+    private static func findPasswordOrPrompt<Value: Sendable>(archive: URL, title: String, candidates: [String],
                                                     verify: @escaping (String) async -> Result<Value, Error>) async -> Result<(Value, String), Error> {
         for pw in candidates {
             if case .success(let value) = await verify(pw) {
