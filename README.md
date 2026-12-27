@@ -110,7 +110,6 @@ LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchS
 pluginkit -a /Applications/7ZipGUI.app/Contents/PlugIns/FinderExtension.appex
 pluginkit -a /Applications/7ZipGUI.app/Contents/PlugIns/QuickLookExtension.appex
 pluginkit -e use -i com.zl.7zipgui.FinderExtension
-pluginkit -a /Applications/7ZipGUI.app/Contents/PlugIns/QuickLookExtension.appex
 qlmanage -r
 killall Finder
 ```
