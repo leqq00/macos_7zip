@@ -1,6 +1,7 @@
 import AppKit
 
 /// 统一的 NSTableView 文本单元格工厂：主应用与快速查看扩展共用，避免 4 处重复搭建约束。
+@MainActor
 enum LabelCellFactory {
     static func makeCell(in tableView: NSTableView, identifier: String,
                          lineBreakMode: NSLineBreakMode = .byTruncatingMiddle) -> NSTableCellView {

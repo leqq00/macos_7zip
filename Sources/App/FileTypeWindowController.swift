@@ -18,7 +18,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
     private let addField = NSTextField()
     private let statusLabel = NSTextField(labelWithString: "")
     private let applyButton = FocusableButton(title: L("应用关联"), target: nil, action: nil)
-    private let deleteButton = FocusableButton(title: "删除自定义", target: nil, action: nil)
+    private let deleteButton = FocusableButton(title: L("删除自定义"), target: nil, action: nil)
     private var actionButtons: [NSButton] = []
     private var rows: [Row] = []
     private var isApplying = false
@@ -66,7 +66,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         func makeRow(ext: String, custom: Bool) -> Row {
             let uti = FileTypeCatalog.contentType(for: ext)?.identifier
             let enabled = uti.flatMap { FileTypeAssociationManager.defaultHandler(forUTI: $0) } == FileTypeAssociationManager.bundleID
-            let name = uti.map { FileTypeAssociationManager.handlerName(forUTI: $0) } ?? "未知"
+            let name = uti.map { FileTypeAssociationManager.handlerName(forUTI: $0) } ?? L("未知")
             return Row(ext: ext, enabled: enabled, custom: custom, uti: uti, handlerName: name)
         }
         for (ext, _) in FileTypeCatalog.builtin { list.append(makeRow(ext: ext, custom: false)) }
@@ -77,7 +77,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         tableView.reloadData()
         updateDeleteButton()
         if !isApplying {
-            statusLabel.stringValue = "勾选要关联的类型后点击「应用关联」生效"
+            statusLabel.stringValue = L("勾选要关联的类型后点击「应用关联」生效")
         }
     }
 
@@ -102,22 +102,19 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
 
         let title = NSTextField(labelWithString: L("文件类型关联"))
         title.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
-        title.frame = NSRect(x: 20, y: 16, width: 300, height: 20)
-        content.addSubview(title)
-
-        let hint = NSTextField(labelWithString: "勾选希望由 7-Zip GUI 默认打开的类型（后缀），点击「应用关联」生效；取消勾选会尝试恢复为原来的默认应用。")
+        let hint = NSTextField(labelWithString: L("勾选希望由 7-Zip GUI 默认打开的类型（后缀），点击「应用关联」生效；取消勾选会尝试恢复为原来的默认应用。"))
         hint.font = NSFont.systemFont(ofSize: 12)
         hint.textColor = .secondaryLabelColor
         hint.lineBreakMode = .byTruncatingTail
-        hint.frame = NSRect(x: 20, y: 40, width: width - 40, height: 16)
-        content.addSubview(hint)
+        hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         var keyLoop: [NSView] = []
         let tableWidth = width - 40
-        let scroll = NSScrollView(frame: NSRect(x: 20, y: 68, width: tableWidth, height: 310))
+        let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .bezelBorder
+        scroll.translatesAutoresizingMaskIntoConstraints = false
         tableView.frame = NSRect(x: 0, y: 0, width: tableWidth, height: 310)
         let columns: [(id: String, title: String, width: CGFloat)] = [
             ("check", L("关联"), 44), ("ext", L("后缀"), 76), ("title", L("类型"), 216), ("current", L("当前默认打开方式"), 220),
@@ -141,36 +138,44 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         tableView.onDeleteKey = { [weak self] in self?.deleteCustomClicked() }
         tableView.onSelectAllKey = { [weak self] in self?.selectAllClicked() }
         scroll.documentView = tableView
-        content.addSubview(scroll)
+        NSLayoutConstraint.activate([
+            scroll.widthAnchor.constraint(equalToConstant: tableWidth),
+            scroll.heightAnchor.constraint(equalToConstant: 310),
+        ])
         keyLoop.append(tableView)
 
-        func smallButton(_ title: String, x: CGFloat, width: CGFloat, y: CGFloat, action: Selector) -> NSButton {
+        func smallButton(_ title: String, action: Selector) -> NSButton {
             let b = FocusableButton(title: title, target: self, action: action)
             b.bezelStyle = .rounded
             b.controlSize = .small
             b.font = NSFont.systemFont(ofSize: 12)
-            b.frame = NSRect(x: x, y: y, width: width, height: 24)
-            content.addSubview(b)
             keyLoop.append(b)
             return b
         }
+        func hStack(_ views: [NSView], spacing: CGFloat = 8) -> NSStackView {
+            let row = NSStackView(views: views)
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = spacing
+            return row
+        }
 
-        let selectAll = smallButton(L("全选"), x: 20, width: 64, y: 388, action: #selector(selectAllClicked))
+        let selectAll = smallButton(L("全选"), action: #selector(selectAllClicked))
         selectAll.keyEquivalent = Shortcuts.fileTypesSelectAll.key
         selectAll.keyEquivalentModifierMask = Shortcuts.fileTypesSelectAll.modifiers
-        selectAll.toolTip = "全选（\(Shortcuts.fileTypesSelectAll.display)）"
+        selectAll.toolTip = L("全选（%@）", String(describing: Shortcuts.fileTypesSelectAll.display))
         actionButtons.append(selectAll)
 
-        let selectNone = smallButton("全不选", x: 90, width: 64, y: 388, action: #selector(selectNoneClicked))
+        let selectNone = smallButton(L("全不选"), action: #selector(selectNoneClicked))
         selectNone.keyEquivalent = Shortcuts.fileTypesSelectNone.key
         selectNone.keyEquivalentModifierMask = Shortcuts.fileTypesSelectNone.modifiers
-        selectNone.toolTip = "全不选（\(Shortcuts.fileTypesSelectNone.display)）"
+        selectNone.toolTip = L("全不选（%@）", String(describing: Shortcuts.fileTypesSelectNone.display))
         actionButtons.append(selectNone)
 
-        let selectBuiltin = smallButton("全选内置", x: 160, width: 80, y: 388, action: #selector(resetDefaultClicked))
+        let selectBuiltin = smallButton(L("全选内置"), action: #selector(resetDefaultClicked))
         selectBuiltin.keyEquivalent = Shortcuts.fileTypesSelectBuiltin.key
         selectBuiltin.keyEquivalentModifierMask = Shortcuts.fileTypesSelectBuiltin.modifiers
-        selectBuiltin.toolTip = "全选内置类型（\(Shortcuts.fileTypesSelectBuiltin.display)）"
+        selectBuiltin.toolTip = L("全选内置类型（%@）", String(describing: Shortcuts.fileTypesSelectBuiltin.display))
         actionButtons.append(selectBuiltin)
 
         deleteButton.bezelStyle = .rounded
@@ -178,67 +183,83 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         deleteButton.font = NSFont.systemFont(ofSize: 12)
         deleteButton.keyEquivalent = Shortcuts.fileTypesDeleteCustom.key
         deleteButton.keyEquivalentModifierMask = Shortcuts.fileTypesDeleteCustom.modifiers
-        deleteButton.toolTip = "删除选中自定义后缀（\(Shortcuts.fileTypesDeleteCustom.display)）"
-        deleteButton.frame = NSRect(x: width - 20 - 96, y: 388, width: 96, height: 24)
+        deleteButton.toolTip = L("删除选中自定义后缀（%@）", String(describing: Shortcuts.fileTypesDeleteCustom.display))
         deleteButton.target = self
         deleteButton.action = #selector(deleteCustomClicked)
         deleteButton.isEnabled = false
-        content.addSubview(deleteButton)
         keyLoop.append(deleteButton)
 
-        let addLabel = NSTextField(labelWithString: "添加自定义后缀：")
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let actionsRow = hStack([selectAll, selectNone, selectBuiltin, spacer, deleteButton], spacing: 8)
+
+        let addLabel = NSTextField(labelWithString: L("添加自定义后缀："))
         addLabel.font = NSFont.systemFont(ofSize: 12)
-        addLabel.frame = NSRect(x: 20, y: 428, width: 118, height: 18)
-        content.addSubview(addLabel)
         addField.font = NSFont.systemFont(ofSize: 12)
         addField.bezelStyle = .roundedBezel
-        addField.placeholderString = "如 cbz、001"
-        addField.frame = NSRect(x: 140, y: 424, width: 150, height: 24)
+        addField.placeholderString = L("如 cbz、001")
         addField.target = self
         addField.action = #selector(addCustomClicked)
-        addField.toolTip = "输入单一后缀后按回车添加（↩）"
-        content.addSubview(addField)
+        addField.toolTip = L("输入单一后缀后按回车添加（↩）")
+        addField.widthAnchor.constraint(equalToConstant: 150).isActive = true
         keyLoop.append(addField)
-        let addButton = smallButton(L("添加"), x: 296, width: 56, y: 424, action: #selector(addCustomClicked))
-        addButton.toolTip = "添加自定义后缀（↩）"
+        let addButton = smallButton(L("添加"), action: #selector(addCustomClicked))
+        addButton.toolTip = L("添加自定义后缀（↩）")
         actionButtons.append(addButton)
-        let addHint = NSTextField(labelWithString: "单一后缀，无需点号（不支持 tar.gz）")
+        let addHint = NSTextField(labelWithString: L("单一后缀，无需点号（不支持 tar.gz）"))
         addHint.font = NSFont.systemFont(ofSize: 11)
         addHint.textColor = .secondaryLabelColor
         addHint.lineBreakMode = .byTruncatingTail
-        addHint.frame = NSRect(x: 362, y: 429, width: width - 382, height: 16)
-        content.addSubview(addHint)
+        addHint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let addRow = hStack([addLabel, addField, addButton, addHint], spacing: 8)
 
-        let sep = NSBox(frame: NSRect(x: 20, y: 460, width: width - 40, height: 1))
+        let sep = NSBox()
         sep.boxType = .separator
-        content.addSubview(sep)
 
         statusLabel.font = NSFont.systemFont(ofSize: 11)
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byWordWrapping
         statusLabel.maximumNumberOfLines = 2
-        statusLabel.frame = NSRect(x: 20, y: 472, width: width - 40, height: 32)
-        content.addSubview(statusLabel)
+        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         applyButton.bezelStyle = .rounded
         applyButton.font = NSFont.systemFont(ofSize: 13)
         applyButton.keyEquivalent = Shortcuts.fileTypesApply.key
         applyButton.keyEquivalentModifierMask = Shortcuts.fileTypesApply.modifiers
-        applyButton.toolTip = "应用关联（\(Shortcuts.fileTypesApply.display)）"
-        applyButton.frame = NSRect(x: width - 20 - 86 - 10 - 100, y: 514, width: 100, height: 28)
+        applyButton.toolTip = L("应用关联（%@）", String(describing: Shortcuts.fileTypesApply.display))
         applyButton.target = self
         applyButton.action = #selector(applyClicked)
-        content.addSubview(applyButton)
         keyLoop.append(applyButton)
 
         let done = FocusableButton(title: L("完成"), target: self, action: #selector(doneClicked))
         done.bezelStyle = .rounded
         done.keyEquivalent = "\u{1b}"
-        done.toolTip = "完成并关闭（Esc）"
+        done.toolTip = L("完成并关闭（Esc）")
         done.font = NSFont.systemFont(ofSize: 13)
-        done.frame = NSRect(x: width - 20 - 86, y: 514, width: 86, height: 28)
-        content.addSubview(done)
         keyLoop.append(done)
+
+        let bottomSpacer = NSView()
+        bottomSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        bottomSpacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let bottomRow = hStack([bottomSpacer, applyButton, done], spacing: 10)
+
+        let stack = NSStackView(views: [title, hint, scroll, actionsRow, addRow, sep, statusLabel, bottomRow])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
+        ])
+        for row in [actionsRow, addRow, sep, statusLabel, bottomRow] {
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        statusLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
 
         if let window {
             KeyLoop.connect(keyLoop, in: window, initial: tableView)
@@ -252,7 +273,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         for i in rows.indices { rows[i].enabled = true }
         dirty = true
         tableView.reloadData()
-        statusLabel.stringValue = "已全部勾选，点击「应用关联」生效"
+        statusLabel.stringValue = L("已全部勾选，点击「应用关联」生效")
     }
 
     @objc private func selectNoneClicked() {
@@ -260,7 +281,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         for i in rows.indices { rows[i].enabled = false }
         dirty = true
         tableView.reloadData()
-        statusLabel.stringValue = "已全部取消勾选，点击「应用关联」生效"
+        statusLabel.stringValue = L("已全部取消勾选，点击「应用关联」生效")
     }
 
     @objc private func resetDefaultClicked() {
@@ -268,13 +289,13 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         for i in rows.indices where !rows[i].custom { rows[i].enabled = true }
         dirty = true
         tableView.reloadData()
-        statusLabel.stringValue = "已勾选全部内置类型（自定义后缀保持不变），点击「应用关联」生效"
+        statusLabel.stringValue = L("已勾选全部内置类型（自定义后缀保持不变），点击「应用关联」生效")
     }
 
     @objc private func addCustomClicked() {
         guard !isApplying else { return }
         guard let ext = FileTypeCatalog.normalizeExtension(addField.stringValue) else {
-            Dialogs.alert("后缀无效", message: "请输入单一后缀（如 cbz、001），不能包含空格、点号或路径分隔符；不支持 tar.gz 这类复合后缀。", style: .warning, window: window)
+            Dialogs.alert(L("后缀无效"), message: L("请输入单一后缀（如 cbz、001），不能包含空格、点号或路径分隔符；不支持 tar.gz 这类复合后缀。"), style: .warning, window: window)
             return
         }
         if let idx = rows.firstIndex(where: { $0.ext == ext }) {
@@ -285,18 +306,18 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
             tableView.reloadData()
             tableView.selectRowIndexes(IndexSet(integer: idx), byExtendingSelection: false)
             tableView.scrollRowToVisible(idx)
-            statusLabel.stringValue = "后缀 .\(ext) 已在列表中并已勾选，点击「应用关联」生效"
+            statusLabel.stringValue = L("后缀 .%@ 已在列表中并已勾选，点击「应用关联」生效", String(describing: ext))
             return
         }
         if FileTypeCatalog.isKnownNonArchiveType(ext) {
-            let proceed = Dialogs.confirm("后缀「.\(ext)」不是压缩包类型",
-                                          message: "「.\(ext)」是系统已注册的普通文件/应用类型，把它作为压缩包关联可能改变这类文件的双击打开方式。仍要添加吗？",
-                                          okTitle: "仍要添加", destructive: true)
+            let proceed = Dialogs.confirm(L("后缀「.%@」不是压缩包类型", String(describing: ext)),
+                                          message: L("「.%@」是系统已注册的普通文件/应用类型，把它作为压缩包关联可能改变这类文件的双击打开方式。仍要添加吗？", String(describing: ext)),
+                                          okTitle: L("仍要添加"), destructive: true)
             guard proceed else { return }
         }
         addField.stringValue = ""
         let uti = FileTypeCatalog.contentType(for: ext)?.identifier
-        let name = uti.map { FileTypeAssociationManager.handlerName(forUTI: $0) } ?? "未知"
+        let name = uti.map { FileTypeAssociationManager.handlerName(forUTI: $0) } ?? L("未知")
         rows.append(Row(ext: ext, enabled: true, custom: true, uti: uti, handlerName: name))
         dirty = true
         syncSharedUTIStates(&rows)
@@ -304,7 +325,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         let idx = rows.count - 1
         tableView.selectRowIndexes(IndexSet(integer: idx), byExtendingSelection: false)
         tableView.scrollRowToVisible(idx)
-        statusLabel.stringValue = "已添加自定义后缀 .\(ext)，点击「应用关联」生效"
+        statusLabel.stringValue = L("已添加自定义后缀 .%@，点击「应用关联」生效", String(describing: ext))
     }
 
     @objc private func deleteCustomClicked() {
@@ -315,21 +336,21 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         let isCurrentDefault = FileTypeAssociationManager.currentHandler(for: ext) == FileTypeAssociationManager.bundleID
         let message: String
         if isCurrentDefault {
-            message = "「.\(ext)」当前仍由 7-Zip GUI 作为系统默认打开方式。删除后它会从本应用的压缩包类型列表和识别范围中移除，但系统默认打开方式不会自动改变；如需更改，请在访达「显示简介 → 打开方式」中手动选择其他应用。"
+            message = L("「.%@」当前仍由 7-Zip GUI 作为系统默认打开方式。删除后它会从本应用的压缩包类型列表和识别范围中移除，但系统默认打开方式不会自动改变；如需更改，请在访达「显示简介 → 打开方式」中手动选择其他应用。", String(describing: ext))
         } else {
-            message = "将从本应用的压缩包类型列表和识别范围中移除「.\(ext)」，是否继续？"
+            message = L("将从本应用的压缩包类型列表和识别范围中移除「.%@」，是否继续？", String(describing: ext))
         }
-        guard Dialogs.confirm("删除自定义后缀？", message: message, okTitle: L("删除"), destructive: true) else { return }
+        guard Dialogs.confirm(L("删除自定义后缀？"), message: message, okTitle: L("删除"), destructive: true) else { return }
         rows.remove(at: row)
         dirty = true
         tableView.reloadData()
         updateDeleteButton()
-        statusLabel.stringValue = "已移除自定义后缀 .\(ext)，点击「应用关联」保存"
+        statusLabel.stringValue = L("已移除自定义后缀 .%@，点击「应用关联」保存", String(describing: ext))
     }
 
     @objc private func doneClicked() {
         if dirty {
-            guard Dialogs.confirm("有未应用的修改", message: "修改需要点击「应用关联」才会生效。是否放弃这些修改并关闭窗口？", okTitle: "放弃并关闭", destructive: true) else { return }
+            guard Dialogs.confirm(L("有未应用的修改"), message: L("修改需要点击「应用关联」才会生效。是否放弃这些修改并关闭窗口？"), okTitle: L("放弃并关闭"), destructive: true) else { return }
             reloadRows()
         }
         window?.close()
@@ -348,7 +369,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
     @objc private func applyClicked() {
         guard !isApplying else { return }
         setApplying(true)
-        statusLabel.stringValue = "正在应用关联…"
+        statusLabel.stringValue = L("正在应用关联…")
         let snapshot = rows
         Task { @MainActor in
             let settings = SettingsStore.shared.settings
@@ -359,7 +380,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
             var processed = Set<String>()
             var finalRows = snapshot
             for (index, row) in snapshot.enumerated() {
-                statusLabel.stringValue = "正在应用关联（\(index + 1)/\(snapshot.count)）…"
+                statusLabel.stringValue = L("正在应用关联（%@/%@）…", String(describing: index + 1), String(describing: snapshot.count))
                 guard let uti = row.uti else { continue }
                 if processed.contains(uti) { continue }
                 processed.insert(uti)
@@ -410,12 +431,12 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
             dirty = false
             setApplying(false)
             var parts: [String] = []
-            if associated > 0 { parts.append("已关联 \(associated) 种") }
-            if disassociated > 0 { parts.append("已取消关联 \(disassociated) 种") }
-            if unchanged > 0 { parts.append("无需变更 \(unchanged) 种") }
-            if !failedAssociate.isEmpty { parts.append("关联失败：\(failedAssociate.map { "." + $0 }.joined(separator: "、"))") }
-            if !failedDisassociate.isEmpty { parts.append("无法取消（系统不允许清除默认关联或没有其他可用应用，可在访达「显示简介 → 打开方式」中手动更改；自定义后缀也可直接删除）：\(failedDisassociate.map { "." + $0 }.joined(separator: "、"))") }
-            statusLabel.stringValue = parts.isEmpty ? "没有可应用的类型" : parts.joined(separator: "；")
+            if associated > 0 { parts.append(L("已关联 %@ 种", String(describing: associated))) }
+            if disassociated > 0 { parts.append(L("已取消关联 %@ 种", String(describing: disassociated))) }
+            if unchanged > 0 { parts.append(L("无需变更 %@ 种", String(describing: unchanged))) }
+            if !failedAssociate.isEmpty { parts.append(L("关联失败：%@", String(describing: failedAssociate.map { "." + $0 }.joined(separator: "、")))) }
+            if !failedDisassociate.isEmpty { parts.append(L("无法取消（系统不允许清除默认关联或没有其他可用应用，可在访达「显示简介 → 打开方式」中手动更改；自定义后缀也可直接删除）：%@", String(describing: failedDisassociate.map { "." + $0 }.joined(separator: "、")))) }
+            statusLabel.stringValue = parts.isEmpty ? L("没有可应用的类型") : parts.joined(separator: "；")
         }
     }
 
@@ -453,7 +474,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
             button.tag = row
             button.state = rows[row].enabled ? .on : .off
             button.isEnabled = !isApplying
-            button.setAccessibilityLabel("关联 .\(rows[row].ext)")
+            button.setAccessibilityLabel(L("关联 .%@", String(describing: rows[row].ext)))
             return cell
         case "ext":
             let cell = labelCell(tableView, id: "FTExtCell")
@@ -463,7 +484,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
         case "title":
             let cell = labelCell(tableView, id: "FTTitleCell")
             let title = FileTypeCatalog.title(for: rows[row].ext)
-            cell.textField?.stringValue = rows[row].custom ? "\(title)（自定义）" : title
+            cell.textField?.stringValue = rows[row].custom ? L("%@（自定义）", String(describing: title)) : title
             cell.textField?.font = NSFont.systemFont(ofSize: 12)
             return cell
         case "current":
@@ -510,7 +531,7 @@ final class FileTypeWindowController: NSWindowController, NSTableViewDataSource,
             tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         }
         updateDeleteButton()
-        statusLabel.stringValue = "有未应用的修改，点击「应用关联」生效"
+        statusLabel.stringValue = L("有未应用的修改，点击「应用关联」生效")
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {

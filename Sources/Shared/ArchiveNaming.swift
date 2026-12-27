@@ -48,7 +48,8 @@ enum ArchiveNaming {
     /// 扩展进程（Finder / QuickLook）不设置该值，保持内置列表。
     /// 使用锁保护：列表/后台线程与主线程都会读取归档判定结果。
     private static let extraLock = NSLock()
-    private static var _extraArchiveExtensions: Set<String> = []
+    // 所有读写都在 extraLock 内完成；Swift 6 无法静态识别外部锁，故用 nonisolated(unsafe) 显式声明。
+    nonisolated(unsafe) private static var _extraArchiveExtensions: Set<String> = []
     static var extraArchiveExtensions: Set<String> {
         get {
             extraLock.lock()

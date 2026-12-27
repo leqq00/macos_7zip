@@ -24,7 +24,7 @@ enum SheetBuilder {
         let cancel = FocusableButton(title: L("取消"), target: target, action: cancelAction)
         cancel.bezelStyle = .rounded
         cancel.keyEquivalent = "\u{1b}"
-        cancel.toolTip = "取消（Esc）"
+        cancel.toolTip = L("取消（Esc）")
         cancel.frame = NSRect(x: width - 196, y: y, width: 80, height: 28)
         content.addSubview(cancel)
         let ok = FocusableButton(title: okTitle, target: target, action: okAction)

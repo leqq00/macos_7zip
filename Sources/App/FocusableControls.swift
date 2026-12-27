@@ -1,6 +1,7 @@
 import AppKit
 
 // 可聚焦控件的公共配置（NSButton / NSPopUpButton / NSSlider / NSStepper 基类不同，无法共享父类）。
+@MainActor
 enum FocusableSupport {
     static func configure(_ control: NSControl) {
         control.focusRingType = .none
@@ -13,6 +14,7 @@ enum FocusableSupport {
 }
 
 /// 绘制统一的键盘焦点环（系统「全键盘控制」关闭时也能看清当前焦点）。
+@MainActor
 enum FocusRing {
     static func draw(in view: NSView) {
         guard view.window?.firstResponder === view else { return }

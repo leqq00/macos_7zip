@@ -4,7 +4,7 @@ import AppKit
 final class PreviewPaneView: NSView {
     private let eyeButton = NSButton()
     private let placeholderIcon = NSImageView()
-    private let placeholderLabel = NSTextField(labelWithString: "请选择一个文件进行预览")
+    private let placeholderLabel = NSTextField(labelWithString: L("请选择一个文件进行预览"))
     private let imageView = NSImageView()
     private let textScroll = NSScrollView()
     private let textView = NSTextView()
@@ -12,7 +12,7 @@ final class PreviewPaneView: NSView {
     private let infoName = NSTextField(wrappingLabelWithString: "")
     private let infoDetail = NSTextField(wrappingLabelWithString: "")
     private let spinner = NSProgressIndicator()
-    private let loadingLabel = NSTextField(labelWithString: "正在预览…")
+    private let loadingLabel = NSTextField(labelWithString: L("正在预览…"))
 
     var onTogglePreview: (() -> Void)?
 
@@ -24,9 +24,9 @@ final class PreviewPaneView: NSView {
 
         eyeButton.isBordered = false
         eyeButton.bezelStyle = .regularSquare
-        eyeButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "显示或隐藏预览")
+        eyeButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: L("显示或隐藏预览"))
         eyeButton.contentTintColor = .secondaryLabelColor
-        eyeButton.toolTip = "显示或隐藏预览面板（\(Shortcuts.togglePreview.display)）"
+        eyeButton.toolTip = L("显示或隐藏预览面板（%@）", String(describing: Shortcuts.togglePreview.display))
         eyeButton.setAccessibilityLabel(L("显示或隐藏预览面板"))
         eyeButton.target = self
         eyeButton.action = #selector(eyeClicked)
@@ -125,7 +125,7 @@ final class PreviewPaneView: NSView {
         hideAllContent()
         placeholderIcon.isHidden = false
         placeholderLabel.isHidden = false
-        placeholderLabel.stringValue = "请选择一个文件进行预览"
+        placeholderLabel.stringValue = L("请选择一个文件进行预览")
         needsLayout = true
     }
 
@@ -168,13 +168,13 @@ final class PreviewPaneView: NSView {
         infoName.stringValue = node.name
         infoName.isHidden = false
         var lines: [String] = []
-        lines.append("大小：\(formatBytes(node.size))")
-        lines.append("种类：\(node.kind)")
-        if let d = node.modified { lines.append("修改日期：\(formatDate(d))") }
-        if !node.method.isEmpty { lines.append("压缩方法：\(node.method)") }
+        lines.append(L("大小：%@", String(describing: formatBytes(node.size))))
+        lines.append(L("种类：%@", String(describing: node.kind)))
+        if let d = node.modified { lines.append(L("修改日期：%@", String(describing: formatDate(d)))) }
+        if !node.method.isEmpty { lines.append(L("压缩方法：%@", String(describing: node.method))) }
         if !node.crc.isEmpty { lines.append("CRC：\(node.crc)") }
-        lines.append("路径：\(node.path)")
-        if node.isEncrypted { lines.append("已加密") }
+        lines.append(L("路径：%@", String(describing: node.path)))
+        if node.isEncrypted { lines.append(L("已加密")) }
         infoDetail.stringValue = lines.joined(separator: "\n")
         infoDetail.isHidden = false
         needsLayout = true

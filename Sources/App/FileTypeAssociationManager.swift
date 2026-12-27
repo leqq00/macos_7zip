@@ -14,13 +14,13 @@ enum FileTypeAssociationManager {
 
     /// 当前默认打开某后缀的应用显示名（本应用显示 "7-Zip GUI"，无则 "无"）。
     static func currentHandlerName(for ext: String) -> String {
-        guard let ut = FileTypeCatalog.contentType(for: ext) else { return "未知" }
+        guard let ut = FileTypeCatalog.contentType(for: ext) else { return L("未知") }
         return handlerName(forUTI: ut.identifier)
     }
 
     /// 已知 UTI 时直接查询显示名，避免列表渲染重复做后缀→UTI 转换与 LaunchServices 查询。
     static func handlerName(forUTI uti: String) -> String {
-        guard let bid = defaultHandler(forUTI: uti) else { return "无" }
+        guard let bid = defaultHandler(forUTI: uti) else { return L("无") }
         if bid == bundleID { return "7-Zip GUI" }
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid) {
             let name = (Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)

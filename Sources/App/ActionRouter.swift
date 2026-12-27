@@ -60,7 +60,7 @@ enum ActionRouter {
         let urls = sanitizedPaths(paths)
         guard !urls.isEmpty || act == .setPassword else {
             if viaURLScheme {
-                dependencies.alert("请求无效", "没有可处理的文件（路径必须是已存在的绝对路径）。")
+                dependencies.alert(L("请求无效"), L("没有可处理的文件（路径必须是已存在的绝对路径）。"))
             }
             return
         }
@@ -129,52 +129,52 @@ enum ActionRouter {
 
     nonisolated static func actionTitle(_ action: FinderProtocol.Action) -> String {
         switch action {
-        case .extractSeparate: return "解压到单独文件夹"
-        case .extractSeparateDelete: return "解压到单独文件夹并删除原压缩包"
-        case .extractHere: return "解压到当前文件夹"
-        case .extractHereDelete: return "解压到当前文件夹并删除原压缩包"
-        case .quick7z: return "秒速打包为“归档.7z”"
-        case .quickZip: return "秒速打包为“归档.zip”"
-        case .quick7zSeparate: return "秒速打包到单独的 7Z"
-        case .quickZipSeparate: return "秒速打包到单独的 zip"
-        case .compress7z: return "压缩为“归档.7z”"
-        case .compressZip: return "压缩为“归档.zip”"
-        case .compress7zSeparate: return "压缩到单独的 7Z"
-        case .compressZipSeparate: return "压缩到单独的 zip"
-        case .encrypt7z: return "加密压缩为“归档.7z”"
-        case .encryptZip: return "加密压缩为“归档.zip”"
-        case .encrypt7zSeparate: return "加密压缩到单独的 7Z"
-        case .encryptZipSeparate: return "加密压缩到单独的 zip"
-        case .customCompress: return "自定义压缩"
-        case .setPassword: return "设置加密密码"
-        case .open: return "用 7-Zip GUI 打开"
+        case .extractSeparate: return L("解压到单独文件夹")
+        case .extractSeparateDelete: return L("解压到单独文件夹并删除原压缩包")
+        case .extractHere: return L("解压到当前文件夹")
+        case .extractHereDelete: return L("解压到当前文件夹并删除原压缩包")
+        case .quick7z: return L("秒速打包为“归档.7z”")
+        case .quickZip: return L("秒速打包为“归档.zip”")
+        case .quick7zSeparate: return L("秒速打包到单独的 7Z")
+        case .quickZipSeparate: return L("秒速打包到单独的 zip")
+        case .compress7z: return L("压缩为“归档.7z”")
+        case .compressZip: return L("压缩为“归档.zip”")
+        case .compress7zSeparate: return L("压缩到单独的 7Z")
+        case .compressZipSeparate: return L("压缩到单独的 zip")
+        case .encrypt7z: return L("加密压缩为“归档.7z”")
+        case .encryptZip: return L("加密压缩为“归档.zip”")
+        case .encrypt7zSeparate: return L("加密压缩到单独的 7Z")
+        case .encryptZipSeparate: return L("加密压缩到单独的 zip")
+        case .customCompress: return L("自定义压缩")
+        case .setPassword: return L("设置加密密码")
+        case .open: return L("用 7-Zip GUI 打开")
         }
     }
 
     private static func confirmExternalAction(_ action: FinderProtocol.Action, urls: [URL]) -> Bool {
         let destructive = action == .extractHereDelete || action == .extractSeparateDelete
         let names = urls.prefix(8).map { "· \($0.lastPathComponent)" }.joined(separator: "\n")
-        let more = urls.count > 8 ? "\n… 共 \(urls.count) 个项目" : ""
-        return dependencies.confirm("确认执行「\(actionTitle(action))」？",
-                                    "该操作由外部链接（sevenzip://）请求执行，请确认是否为你在访达中选择的操作：\n\(names)\(more)",
-                                    "继续", destructive)
+        let more = urls.count > 8 ? L("\n… 共 %@ 个项目", String(describing: urls.count)) : ""
+        return dependencies.confirm(L("确认执行「%@」？", String(describing: actionTitle(action))),
+                                    L("该操作由外部链接（sevenzip://）请求执行，请确认是否为你在访达中选择的操作：\n%@%@", String(describing: names), String(describing: more)),
+                                    L("继续"), destructive)
     }
 
     private static func setEncryptPasswordLive() {
         // 不预填已保存的当前密码：外部触发的弹窗不应暴露旧密码
-        guard let entered = Dialogs.promptPassword(title: "设置加密密码",
-                                                   message: "设置后，「加密压缩」操作将使用此密码。",
+        guard let entered = Dialogs.promptPassword(title: L("设置加密密码"),
+                                                   message: L("设置后，「加密压缩」操作将使用此密码。"),
                                                    initial: "", showRemember: true, remember: true),
               !entered.password.isEmpty else { return }
         SettingsStore.shared.update { $0.encryptPassword = entered.password }
         if entered.remember { SettingsStore.shared.rememberCompressPassword(entered.password) }
-        Dialogs.alert("已设置加密密码", message: "之后的「加密压缩」将使用新密码。", style: .informational)
+        Dialogs.alert(L("已设置加密密码"), message: L("之后的「加密压缩」将使用新密码。"), style: .informational)
     }
 
     private static func extractArchivesLive(_ urls: [URL], separate: Bool, deleteArchive: Bool) {
         let archives = urls.filter { ArchiveNaming.isArchiveFile($0) }
         guard !archives.isEmpty else {
-            Dialogs.alert("没有可解压的压缩包", message: "请选择压缩包文件后再试。")
+            Dialogs.alert(L("没有可解压的压缩包"), message: L("请选择压缩包文件后再试。"))
             return
         }
         var queue = archives
@@ -200,7 +200,7 @@ enum ActionRouter {
                     })
                 case .failure(let error):
                     if !Workflow.isCancelled(error) {
-                        Dialogs.alert("解压失败", message: "「\(url.lastPathComponent)」：\(error.localizedDescription)")
+                        Dialogs.alert(L("解压失败"), message: "「\(url.lastPathComponent)」：\(error.localizedDescription)")
                     }
                     next()
                 }

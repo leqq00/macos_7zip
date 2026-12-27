@@ -28,7 +28,7 @@ enum ArchiveFilter: Int, CaseIterable {
         case .images: return L("图片")
         case .documents: return L("文档")
         case .media: return L("音视频")
-        case .archives: return "压缩包"
+        case .archives: return L("压缩包")
         case .others: return L("其他")
         }
     }

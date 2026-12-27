@@ -38,7 +38,7 @@ final class CompressSheetController: NSObject {
     private var saveDir: URL
     private var settings: AppSettings
 
-    private let volumeTitles = ["不分卷", "1 MB", "10 MB", "100 MB", "650 MB", "700 MB", L("自定义…")]
+    private let volumeTitles = [L("不分卷"), "1 MB", "10 MB", "100 MB", "650 MB", "700 MB", L("自定义…")]
     private let volumeValues = ["", "1m", "10m", "100m", "650m", "700m", ""]
     private let presetLevels = [0, 1, 3, 5, 7, 9]
 
@@ -48,8 +48,8 @@ final class CompressSheetController: NSObject {
         let firstDir = sources.first?.deletingLastPathComponent() ?? FileManager.default.homeDirectoryForCurrentUser
         saveDir = suggestedDir ?? firstDir
 
-        let width: CGFloat = 580
-        let height: CGFloat = 552
+        let width: CGFloat = 620
+        let height: CGFloat = 600
         let built = SheetBuilder.makeWindow(title: L("压缩"), width: width, height: height)
         window = built.window
         super.init()
@@ -57,180 +57,175 @@ final class CompressSheetController: NSObject {
 
         let header = NSTextField(labelWithString: L("压缩"))
         header.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
-        header.frame = NSRect(x: 20, y: 16, width: 200, height: 20)
-        content.addSubview(header)
-        let summary = NSTextField(labelWithString: "将 \(sources.count) 个项目压缩为压缩包")
+        let summary = NSTextField(labelWithString: L("将 %@ 个项目压缩为压缩包", String(describing: sources.count)))
         summary.font = NSFont.systemFont(ofSize: 12)
         summary.textColor = .secondaryLabelColor
-        summary.frame = NSRect(x: 20, y: 40, width: width - 40, height: 16)
-        content.addSubview(summary)
+        let titleStack = NSStackView(views: [header, summary])
+        titleStack.orientation = .vertical
+        titleStack.alignment = .leading
+        titleStack.spacing = 4
 
-        func addLabel(_ text: String, y: CGFloat) {
-            let l = NSTextField(labelWithString: text)
-            l.font = NSFont.systemFont(ofSize: 13)
-            l.alignment = .right
-            l.frame = NSRect(x: 16, y: y + 3, width: 88, height: 18)
-            content.addSubview(l)
+        func formLabel(_ text: String) -> NSTextField {
+            let label = NSTextField(labelWithString: text)
+            label.font = NSFont.systemFont(ofSize: 13)
+            label.alignment = .right
+            return label
+        }
+        func hStack(_ views: [NSView], spacing: CGFloat = 8) -> NSStackView {
+            let stack = NSStackView(views: views)
+            stack.orientation = .horizontal
+            stack.alignment = .centerY
+            stack.spacing = spacing
+            return stack
+        }
+        func hintLabel(_ text: String) -> NSTextField {
+            let label = NSTextField(labelWithString: text)
+            label.font = NSFont.systemFont(ofSize: 11)
+            label.textColor = .secondaryLabelColor
+            label.lineBreakMode = .byTruncatingTail
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            return label
         }
 
         // 压缩格式
-        addLabel(L("压缩格式："), y: 70)
         formatPopup.addItems(withTitles: ArchiveFormat.allCases.map(\.title))
         formatPopup.font = NSFont.systemFont(ofSize: 13)
-        formatPopup.frame = NSRect(x: 112, y: 64, width: 160, height: 26)
         formatPopup.target = self
         formatPopup.action = #selector(formatChanged)
-        content.addSubview(formatPopup)
+        formatPopup.widthAnchor.constraint(equalToConstant: 160).isActive = true
 
         // 压缩包名称
-        addLabel(L("压缩包名称："), y: 104)
         nameField.font = NSFont.systemFont(ofSize: 13)
         nameField.bezelStyle = .roundedBezel
-        nameField.frame = NSRect(x: 112, y: 100, width: width - 132, height: 24)
-        content.addSubview(nameField)
+        nameField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        nameField.widthAnchor.constraint(greaterThanOrEqualToConstant: 320).isActive = true
 
         // 保存位置
-        addLabel(L("保存位置："), y: 138)
         dirLabel.font = NSFont.systemFont(ofSize: 12)
         dirLabel.textColor = .secondaryLabelColor
         dirLabel.lineBreakMode = .byTruncatingMiddle
-        dirLabel.frame = NSRect(x: 112, y: 142, width: width - 236, height: 16)
         dirLabel.stringValue = saveDir.path
-        content.addSubview(dirLabel)
+        dirLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let browse = FocusableButton(title: L("选择…"), target: self, action: #selector(browseClicked))
         browse.bezelStyle = .rounded
         browse.controlSize = .small
         browse.font = NSFont.systemFont(ofSize: 12)
-        browse.toolTip = "选择压缩包保存位置"
-        browse.frame = NSRect(x: width - 112, y: 135, width: 92, height: 24)
-        content.addSubview(browse)
+        browse.toolTip = L("选择压缩包保存位置")
+        browse.setContentHuggingPriority(.required, for: .horizontal)
 
         // 压缩等级
-        addLabel(L("压缩等级："), y: 174)
-        levelPopup.addItems(withTitles: CompressionOptions.levelTitles.map { $0.1 } + ["自定义"])
+        levelPopup.addItems(withTitles: CompressionOptions.levelTitles.map { $0.1 } + [L("自定义")])
         levelPopup.font = NSFont.systemFont(ofSize: 12)
-        levelPopup.frame = NSRect(x: 112, y: 168, width: 120, height: 26)
         levelPopup.target = self
         levelPopup.action = #selector(levelPopupChanged)
-        content.addSubview(levelPopup)
+        levelPopup.widthAnchor.constraint(equalToConstant: 120).isActive = true
         levelSlider.minValue = 0
         levelSlider.maxValue = 9
         levelSlider.numberOfTickMarks = 10
         levelSlider.allowsTickMarkValuesOnly = true
         levelSlider.isContinuous = true
         levelSlider.controlSize = .small
-        levelSlider.frame = NSRect(x: 246, y: 170, width: 200, height: 22)
         levelSlider.target = self
         levelSlider.action = #selector(levelSliderChanged)
-        content.addSubview(levelSlider)
+        levelSlider.widthAnchor.constraint(equalToConstant: 190).isActive = true
         levelValueLabel.font = NSFont.systemFont(ofSize: 12)
         levelValueLabel.textColor = .secondaryLabelColor
-        levelValueLabel.frame = NSRect(x: 454, y: 174, width: 100, height: 16)
-        content.addSubview(levelValueLabel)
 
         // 线程数
-        addLabel(L("CPU 线程数："), y: 206)
         threadsField.font = NSFont.systemFont(ofSize: 13)
         threadsField.bezelStyle = .roundedBezel
-        threadsField.frame = NSRect(x: 112, y: 202, width: 50, height: 24)
         threadsField.alignment = .right
-        content.addSubview(threadsField)
+        threadsField.widthAnchor.constraint(equalToConstant: 50).isActive = true
         threadsStepper.minValue = 0
         threadsStepper.maxValue = 64
         threadsStepper.increment = 1
         threadsStepper.valueWraps = false
-        threadsStepper.frame = NSRect(x: 164, y: 201, width: 16, height: 26)
         threadsStepper.target = self
         threadsStepper.action = #selector(threadsStepperChanged)
-        content.addSubview(threadsStepper)
-        let threadsHint = NSTextField(labelWithString: L("0 = 自动（使用全部核心）"))
-        threadsHint.font = NSFont.systemFont(ofSize: 11)
-        threadsHint.textColor = .secondaryLabelColor
-        threadsHint.frame = NSRect(x: 190, y: 206, width: 240, height: 16)
-        content.addSubview(threadsHint)
 
         // 分卷大小
-        addLabel(L("分卷大小："), y: 242)
         volumePopup.addItems(withTitles: volumeTitles)
         volumePopup.font = NSFont.systemFont(ofSize: 12)
-        volumePopup.frame = NSRect(x: 112, y: 236, width: 130, height: 26)
         volumePopup.target = self
         volumePopup.action = #selector(volumeChanged)
-        content.addSubview(volumePopup)
+        volumePopup.widthAnchor.constraint(equalToConstant: 130).isActive = true
         volumeCustomField.font = NSFont.systemFont(ofSize: 13)
         volumeCustomField.bezelStyle = .roundedBezel
-        volumeCustomField.placeholderString = "如 100m、1g（b/k/m/g）"
-        volumeCustomField.frame = NSRect(x: 250, y: 237, width: 180, height: 24)
+        volumeCustomField.placeholderString = L("如 100m、1g（b/k/m/g）")
         volumeCustomField.isHidden = true
-        content.addSubview(volumeCustomField)
-
-        func addSeparator(y: CGFloat) {
-            let line = NSBox(frame: NSRect(x: 20, y: y, width: width - 40, height: 1))
-            line.boxType = .separator
-            content.addSubview(line)
-        }
-        addSeparator(y: 274)
+        volumeCustomField.widthAnchor.constraint(equalToConstant: 180).isActive = true
 
         // 加密
-        addLabel(L("加密密码："), y: 288)
         passwordField.font = NSFont.systemFont(ofSize: 13)
         passwordField.bezelStyle = .roundedBezel
-        passwordField.placeholderString = "留空表示不加密"
-        passwordField.frame = NSRect(x: 112, y: 284, width: 170, height: 24)
-        content.addSubview(passwordField)
-        let confirmLabel = NSTextField(labelWithString: L("确认密码："))
-        confirmLabel.font = NSFont.systemFont(ofSize: 12)
-        confirmLabel.alignment = .right
-        confirmLabel.frame = NSRect(x: 290, y: 291, width: 70, height: 16)
-        content.addSubview(confirmLabel)
+        passwordField.placeholderString = L("留空表示不加密")
+        passwordField.widthAnchor.constraint(equalToConstant: 170).isActive = true
         confirmField.font = NSFont.systemFont(ofSize: 13)
         confirmField.bezelStyle = .roundedBezel
-        confirmField.frame = NSRect(x: 368, y: 284, width: 170, height: 24)
-        content.addSubview(confirmField)
-
+        confirmField.widthAnchor.constraint(equalToConstant: 170).isActive = true
+        let confirmLabel = NSTextField(labelWithString: L("确认密码："))
+        confirmLabel.font = NSFont.systemFont(ofSize: 12)
         encryptNamesCheckbox.font = NSFont.systemFont(ofSize: 12)
-        encryptNamesCheckbox.frame = NSRect(x: 112, y: 318, width: 250, height: 20)
-        content.addSubview(encryptNamesCheckbox)
         encryptHint.font = NSFont.systemFont(ofSize: 11)
         encryptHint.textColor = .secondaryLabelColor
-        encryptHint.frame = NSRect(x: 368, y: 320, width: 190, height: 16)
-        content.addSubview(encryptHint)
-
-        addSeparator(y: 350)
 
         solidCheckbox.font = NSFont.systemFont(ofSize: 13)
-        solidCheckbox.frame = NSRect(x: 112, y: 364, width: 300, height: 20)
-        content.addSubview(solidCheckbox)
         excludeCheckbox.font = NSFont.systemFont(ofSize: 13)
-        excludeCheckbox.frame = NSRect(x: 112, y: 392, width: 200, height: 20)
-        content.addSubview(excludeCheckbox)
         excludeEditButton.bezelStyle = .rounded
         excludeEditButton.controlSize = .small
         excludeEditButton.font = NSFont.systemFont(ofSize: 12)
-        excludeEditButton.frame = NSRect(x: 318, y: 388, width: 82, height: 24)
         excludeEditButton.target = self
         excludeEditButton.action = #selector(editExcludeRules)
-        excludeEditButton.toolTip = "编辑自定义排除规则（每行一个模式，递归生效）"
-        content.addSubview(excludeEditButton)
+        excludeEditButton.toolTip = L("编辑自定义排除规则（每行一个模式，递归生效）")
         excludeRulesLabel.font = NSFont.systemFont(ofSize: 11)
         excludeRulesLabel.textColor = .secondaryLabelColor
-        excludeRulesLabel.frame = NSRect(x: 408, y: 392, width: 150, height: 16)
-        content.addSubview(excludeRulesLabel)
         deleteCheckbox.font = NSFont.systemFont(ofSize: 13)
-        deleteCheckbox.frame = NSRect(x: 112, y: 420, width: 420, height: 20)
-        content.addSubview(deleteCheckbox)
         openCheckbox.font = NSFont.systemFont(ofSize: 13)
-        openCheckbox.frame = NSRect(x: 112, y: 448, width: 420, height: 20)
-        content.addSubview(openCheckbox)
 
-        let buttons = SheetBuilder.addActionButtons(to: content, width: width, y: height - 46, okTitle: L("压缩"),
-                                                    target: self, cancelAction: #selector(cancelClicked), okAction: #selector(okClicked))
+        let grid = NSGridView(views: [
+            [formLabel(L("压缩格式：")), formatPopup],
+            [formLabel(L("压缩包名称：")), nameField],
+            [formLabel(L("保存位置：")), hStack([dirLabel, browse])],
+            [formLabel(L("压缩等级：")), hStack([levelPopup, levelSlider, levelValueLabel])],
+            [formLabel(L("CPU 线程数：")), hStack([threadsField, threadsStepper, hintLabel(L("0 = 自动（使用全部核心）"))])],
+            [formLabel(L("分卷大小：")), hStack([volumePopup, volumeCustomField])],
+            [formLabel(L("加密密码：")), hStack([passwordField, confirmLabel, confirmField])],
+            [formLabel(""), hStack([encryptNamesCheckbox, encryptHint])],
+            [formLabel(""), solidCheckbox],
+            [formLabel(""), hStack([excludeCheckbox, excludeEditButton, excludeRulesLabel])],
+            [formLabel(""), deleteCheckbox],
+            [formLabel(""), openCheckbox],
+        ])
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        grid.rowSpacing = 9
+        grid.columnSpacing = 10
+        grid.rowAlignment = .firstBaseline
+        grid.column(at: 0).xPlacement = .trailing
+        grid.column(at: 0).width = 100
+        grid.rowAlignment = .firstBaseline
+
+        let main = NSStackView(views: [titleStack, grid])
+        main.orientation = .vertical
+        main.alignment = .leading
+        main.spacing = 14
+        main.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(main)
+
+        let buttons = SheetBuilder.addAutoLayoutActionButtons(to: content, okTitle: L("压缩"),
+                                                              target: self, cancelAction: #selector(cancelClicked),
+                                                              okAction: #selector(okClicked))
+        NSLayoutConstraint.activate([
+            main.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+            main.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            main.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            main.bottomAnchor.constraint(lessThanOrEqualTo: buttons.ok.topAnchor, constant: -14),
+            grid.widthAnchor.constraint(equalTo: main.widthAnchor),
+        ])
 
         // 初始化默认值
         var options = settings.defaultCompressionOptions()
         options.format = settings.defaultCompressionFormat
         // 不预填上次的密码：避免用户未察觉就沿用旧密码加密新归档；密码框始终从空开始
-
         formatPopup.selectItem(at: ArchiveFormat.allCases.firstIndex(of: options.format) ?? 0)
         threadsField.integerValue = max(0, options.threads)
         threadsStepper.integerValue = max(0, options.threads)
@@ -265,7 +260,7 @@ final class CompressSheetController: NSObject {
                 base = ArchiveNaming.baseName(for: sources[0])
                 if base.isEmpty { base = sources[0].lastPathComponent }
             } else {
-                base = "归档"
+                base = L("归档")
             }
             if settings.addDateToArchiveName {
                 let df = DateFormatter()
@@ -293,7 +288,7 @@ final class CompressSheetController: NSObject {
         } else {
             levelPopup.selectItem(at: presetLevels.count)
         }
-        levelValueLabel.stringValue = "等级 \(clamped)"
+        levelValueLabel.stringValue = L("等级 %@", String(describing: clamped))
     }
 
     private func applyFormatUI() {
@@ -303,11 +298,11 @@ final class CompressSheetController: NSObject {
         confirmField.isEnabled = enc
         encryptNamesCheckbox.isEnabled = format == .sevenZip
         if format == .sevenZip {
-            encryptHint.stringValue = "加密文件名可隐藏包内文件列表"
+            encryptHint.stringValue = L("加密文件名可隐藏包内文件列表")
         } else if format == .zip {
-            encryptHint.stringValue = "ZIP 使用 AES-256 加密"
+            encryptHint.stringValue = L("ZIP 使用 AES-256 加密")
         } else {
-            encryptHint.stringValue = "该格式不支持加密"
+            encryptHint.stringValue = L("该格式不支持加密")
         }
         solidCheckbox.isEnabled = format.supportsSolid
         let volumesAllowed = format == .sevenZip || format == .zip || format == .tar
@@ -331,10 +326,10 @@ final class CompressSheetController: NSObject {
         if idx < presetLevels.count {
             let level = presetLevels[idx]
             levelSlider.integerValue = level
-            levelValueLabel.stringValue = "等级 \(level)"
+            levelValueLabel.stringValue = L("等级 %@", String(describing: level))
         } else {
             levelSlider.integerValue = levelSlider.integerValue
-            levelValueLabel.stringValue = "等级 \(levelSlider.integerValue)"
+            levelValueLabel.stringValue = L("等级 %@", String(describing: levelSlider.integerValue))
         }
     }
 
@@ -345,7 +340,7 @@ final class CompressSheetController: NSObject {
         } else {
             levelPopup.selectItem(at: presetLevels.count)
         }
-        levelValueLabel.stringValue = "等级 \(level)"
+        levelValueLabel.stringValue = L("等级 %@", String(describing: level))
     }
 
     @objc private func threadsStepperChanged() {
@@ -361,7 +356,7 @@ final class CompressSheetController: NSObject {
 
     private func syncExcludeRulesUI() {
         let count = settings.compressExcludePatterns.count
-        excludeRulesLabel.stringValue = count == 0 ? "未设置规则" : "当前 \(count) 条规则"
+        excludeRulesLabel.stringValue = count == 0 ? L("未设置规则") : L("当前 %@ 条规则", String(describing: count))
     }
 
     @objc private func volumeChanged() {
@@ -378,7 +373,7 @@ final class CompressSheetController: NSObject {
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = L("选择")
-        panel.message = "请选择压缩包保存位置"
+        panel.message = L("请选择压缩包保存位置")
         panel.directoryURL = saveDir
         if panel.runModal() == .OK, let url = panel.url {
             saveDir = url
@@ -394,11 +389,11 @@ final class CompressSheetController: NSObject {
         let format = ArchiveFormat.allCases[max(0, formatPopup.indexOfSelectedItem)]
         var name = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
-            Dialogs.alert("请输入压缩包名称", message: L("压缩包名称不能为空。"), window: window)
+            Dialogs.alert(L("请输入压缩包名称"), message: L("压缩包名称不能为空。"), window: window)
             return
         }
         if name == "." || name == ".." || name.contains("/") || name.contains(":") {
-            Dialogs.alert(L("压缩包名称无效"), message: "名称不能是 . 或 ..，也不能包含 / 或 :，请修改。", window: window)
+            Dialogs.alert(L("压缩包名称无效"), message: L("名称不能是 . 或 ..，也不能包含 / 或 :，请修改。"), window: window)
             return
         }
         if !name.lowercased().hasSuffix("." + format.fileExtension) {
@@ -421,7 +416,7 @@ final class CompressSheetController: NSObject {
             if vIdx == volumeTitles.count - 1 {
                 volume = volumeCustomField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
                 if volume.isEmpty {
-                    Dialogs.alert("请输入分卷大小", message: "例如 100m、650m 或 1g。", window: window)
+                    Dialogs.alert(L("请输入分卷大小"), message: L("例如 100m、650m 或 1g。"), window: window)
                     return
                 }
             } else if vIdx > 0 {
@@ -433,13 +428,13 @@ final class CompressSheetController: NSObject {
         if format.supportsEncryption {
             password = passwordField.stringValue
             if password != confirmField.stringValue {
-                Dialogs.alert(L("两次输入的密码不一致"), message: "请重新确认加密密码。", window: window)
+                Dialogs.alert(L("两次输入的密码不一致"), message: L("请重新确认加密密码。"), window: window)
                 return
             }
         }
 
         if FileManager.default.fileExists(atPath: target.path) {
-            if !Dialogs.confirm(L("目标文件已存在"), message: "「\(name)」已存在，是否覆盖？", okTitle: L("覆盖"), destructive: true) {
+            if !Dialogs.confirm(L("目标文件已存在"), message: L("「%@」已存在，是否覆盖？", String(describing: name)), okTitle: L("覆盖"), destructive: true) {
                 return
             }
         }

@@ -41,20 +41,20 @@ final class PreviewViewController: NSViewController, QLPreviewingController, NST
         root.addSubview(separator)
 
         let nameCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name"))
-        nameCol.title = "名称"
+        nameCol.title = L("名称")
         nameCol.width = 360
         nameCol.minWidth = 160
         nameCol.resizingMask = [.autoresizingMask, .userResizingMask]
         let sizeCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("size"))
-        sizeCol.title = "大小"
+        sizeCol.title = L("大小")
         sizeCol.width = 90
         sizeCol.minWidth = 60
         let dateCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("date"))
-        dateCol.title = "修改日期"
+        dateCol.title = L("修改日期")
         dateCol.width = 140
         dateCol.minWidth = 100
         let kindCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("kind"))
-        kindCol.title = "种类"
+        kindCol.title = L("种类")
         kindCol.width = 120
         kindCol.minWidth = 70
         tableView.addTableColumn(nameCol)
@@ -115,13 +115,20 @@ final class PreviewViewController: NSViewController, QLPreviewingController, NST
         ])
     }
 
-    func preparePreviewOfFile(at url: URL, completionHandler handler: @escaping (Error?) -> Void) {
+    /// QLPreviewingController 的要求在 Swift 6 下是非隔离的；入口保持 nonisolated，
+    /// 随后立即切到主 Actor 更新界面，并以后台 async 任务进程内解析压缩包。
+    nonisolated func preparePreviewOfFile(at url: URL, completionHandler handler: @escaping @Sendable (Error?) -> Void) {
         let originalName = url.lastPathComponent
-        previewGeneration &+= 1
-        let generation = previewGeneration
-        // 扩展沙盒禁止执行内嵌 7zz，改用系统 libarchive 在进程内直接解析原文件
-        runInBackground({ try LibArchiveLister.list(archive: url) }) { [weak self] result in
-            guard let self, self.previewGeneration == generation else {
+        Task { @MainActor [weak self] in
+            guard let self else {
+                handler(nil)
+                return
+            }
+            self.previewGeneration &+= 1
+            let generation = self.previewGeneration
+            // 扩展沙盒禁止执行内嵌 7zz，改用系统 libarchive 在进程内直接解析原文件
+            let result = await runInBackgroundResult { try LibArchiveLister.list(archive: url) }
+            guard self.previewGeneration == generation else {
                 handler(nil)
                 return
             }
@@ -130,10 +137,10 @@ final class PreviewViewController: NSViewController, QLPreviewingController, NST
                 self.show(info: info, displayName: originalName)
                 handler(nil)
             case .failure(SevenZipError.passwordRequired):
-                self.showMessage("此压缩包已加密，无法在快速查看中预览。\n请在 7-Zip GUI 中打开并输入密码。", name: originalName)
+                self.showMessage(L("此压缩包已加密，无法在快速查看中预览。\n请在 7-Zip GUI 中打开并输入密码。"), name: originalName)
                 handler(nil)
             case .failure(let error):
-                self.showMessage("无法预览此压缩包：\(error.localizedDescription)", name: originalName)
+                self.showMessage(L("无法预览此压缩包：%@", String(describing: error.localizedDescription)), name: originalName)
                 handler(nil)
             }
         }
@@ -143,8 +150,8 @@ final class PreviewViewController: NSViewController, QLPreviewingController, NST
         let ext = (displayName as NSString).pathExtension.lowercased()
         iconView.image = fileIcon(forExtension: ext)
         nameLabel.stringValue = displayName
-        var summary = "压缩包大小：\(formatBytes(info.physicalSize))，共 \(info.fileCount) 个文件，\(info.folderCount) 个文件夹"
-        if info.junkCount > 0 { summary += "，包括 \(info.junkCount) 个系统隐藏文件" }
+        var summary = L("压缩包大小：%@，共 %@ 个文件，%@ 个文件夹", String(describing: formatBytes(info.physicalSize)), String(describing: info.fileCount), String(describing: info.folderCount))
+        if info.junkCount > 0 { summary += L("，包括 %@ 个系统隐藏文件", String(describing: info.junkCount)) }
         summary += "（\(info.format)）"
         summaryLabel.stringValue = summary
         entries = info.allNodes.filter { !$0.isSynthetic }

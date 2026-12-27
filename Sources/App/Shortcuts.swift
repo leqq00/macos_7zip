@@ -139,14 +139,14 @@ enum Shortcuts {
             (L("重命名…"), rename),
             (L("在访达中显示压缩包"), reveal),
             (L("取消当前操作"), cancelOperation),
-            ("清除最近菜单", clearRecent),
+            (L("清除最近菜单"), clearRecent),
             (L("最小化"), minimize),
         ]
         for (i, f) in ArchiveFilter.allCases.enumerated() {
-            list.append(("过滤器：\(f.title)", filter(i)))
+            list.append((L("过滤器：%@", String(describing: f.title)), filter(i)))
         }
         for n in 1...9 {
-            list.append(("打开最近 \(n)", recent(n)))
+            list.append((L("打开最近 %@", String(describing: n)), recent(n)))
         }
         return list
     }
@@ -158,20 +158,20 @@ enum Shortcuts {
             seen[entry.combo.identity, default: []].append(entry.title)
         }
         return seen.filter { $0.value.count > 1 }
-            .map { "\($0.value.joined(separator: " / ")) = \($0.value.count) 次" }
+            .map { L("%@ = %@ 次", String(describing: $0.value.joined(separator: " / ")), String(describing: $0.value.count)) }
             .sorted()
     }
 
     /// 窗口内按钮快捷键的唯一性检查（设置窗口与文件类型窗口各自一组）。
     static var windowCombos: [(window: String, combo: KeyCombo)] {
         [
-            ("设置：设为默认解压工具", settingsSetDefault),
-            ("设置：文件类型关联…", settingsFileTypes),
-            ("文件类型：全选", fileTypesSelectAll),
-            ("文件类型：全不选", fileTypesSelectNone),
-            ("文件类型：全选内置", fileTypesSelectBuiltin),
-            ("文件类型：删除自定义", fileTypesDeleteCustom),
-            ("文件类型：应用关联", fileTypesApply),
+            (L("设置：设为默认解压工具"), settingsSetDefault),
+            (L("设置：文件类型关联…"), settingsFileTypes),
+            (L("文件类型：全选"), fileTypesSelectAll),
+            (L("文件类型：全不选"), fileTypesSelectNone),
+            (L("文件类型：全选内置"), fileTypesSelectBuiltin),
+            (L("文件类型：删除自定义"), fileTypesDeleteCustom),
+            (L("文件类型：应用关联"), fileTypesApply),
         ]
     }
 }
@@ -237,7 +237,7 @@ struct ShortcutHelpSection {
 @MainActor
 enum ShortcutHelp {
     static let sections: [ShortcutHelpSection] = [
-        ShortcutHelpSection(title: "文件与通用", rows: [
+        ShortcutHelpSection(title: L("文件与通用"), rows: [
             (L("打开压缩包…"), Shortcuts.openArchive.display),
             (L("压缩文件或文件夹…"), Shortcuts.newArchive.display),
             (L("设置…"), Shortcuts.settings.display),
@@ -245,63 +245,63 @@ enum ShortcutHelp {
             (L("快捷键速查…"), Shortcuts.shortcutHelp.display),
             (L("退出 7-Zip GUI"), Shortcuts.quit.display),
         ]),
-        ShortcutHelpSection(title: "浏览与显示", rows: [
+        ShortcutHelpSection(title: L("浏览与显示"), rows: [
             (L("列表视图"), Shortcuts.listView.display),
             (L("网格视图"), Shortcuts.gridView.display),
-            ("显示 / 隐藏预览", Shortcuts.togglePreview.display),
-            (L("预览所选文件"), "\(Shortcuts.preview.display) 或 空格"),
+            (L("显示 / 隐藏预览"), Shortcuts.togglePreview.display),
+            (L("预览所选文件"), L("%@ 或 空格", String(describing: Shortcuts.preview.display))),
             (L("刷新"), Shortcuts.refresh.display),
             (L("按名称排序"), Shortcuts.sortByName.display),
             (L("按大小排序"), Shortcuts.sortBySize.display),
             (L("按修改日期排序"), Shortcuts.sortByDate.display),
             (L("按种类排序"), Shortcuts.sortByKind.display),
-            ("切换升序 / 降序", Shortcuts.toggleSortDirection.display),
+            (L("切换升序 / 降序"), Shortcuts.toggleSortDirection.display),
         ]),
         ShortcutHelpSection(title: L("过滤器"), rows: ArchiveFilter.allCases.enumerated().map {
             ($0.element.title, Shortcuts.filter($0.offset).display)
         }),
         ShortcutHelpSection(title: L("操作"), rows: [
-            ("解压所选文件…", Shortcuts.extract.display),
+            (L("解压所选文件…"), Shortcuts.extract.display),
             (L("全部解压…"), Shortcuts.extractAll.display),
             (L("添加文件…"), Shortcuts.addFiles.display),
-            ("删除所选条目", "\(Shortcuts.delete.display) 或 Delete"),
-            ("清理系统隐藏文件", Shortcuts.clean.display),
+            (L("删除所选条目"), L("%@ 或 Delete", String(describing: Shortcuts.delete.display))),
+            (L("清理系统隐藏文件"), Shortcuts.clean.display),
             (L("重命名…"), Shortcuts.rename.display),
             (L("在访达中显示压缩包"), Shortcuts.reveal.display),
-            (L("取消当前操作"), "\(Shortcuts.cancelOperation.display) 或 Esc"),
+            (L("取消当前操作"), L("%@ 或 Esc", String(describing: Shortcuts.cancelOperation.display))),
         ]),
-        ShortcutHelpSection(title: "主窗口键盘操作", rows: [
-            ("移动选择", "↑ ↓ ← →"),
-            ("展开 / 折叠目录（列表）", "← → 或 ↩"),
-            ("预览选中文件", "空格 或 ↩"),
+        ShortcutHelpSection(title: L("主窗口键盘操作"), rows: [
+            (L("移动选择"), "↑ ↓ ← →"),
+            (L("展开 / 折叠目录（列表）"), L("← → 或 ↩")),
+            (L("预览选中文件"), L("空格 或 ↩")),
             (L("全选"), "⌘A"),
-            ("首项 / 末项", "Home / End"),
-            ("翻页", "Page Up / Page Down"),
-            ("打开最近第 1–9 项", "⌥⌘1 … ⌥⌘9"),
-            ("清除最近打开菜单", Shortcuts.clearRecent.display),
+            (L("首项 / 末项"), "Home / End"),
+            (L("翻页"), "Page Up / Page Down"),
+            (L("打开最近第 1–9 项"), "⌥⌘1 … ⌥⌘9"),
+            (L("清除最近打开菜单"), Shortcuts.clearRecent.display),
         ]),
-        ShortcutHelpSection(title: "对话框与表单", rows: [
-            ("确认 / 执行主操作", "↩"),
-            ("取消 / 关闭", "Esc"),
-            ("在控件间切换", "Tab / ⇧Tab"),
-            ("按下按钮 / 切换勾选", "空格"),
-            ("调整选项 / 弹出菜单", "方向键"),
+        ShortcutHelpSection(title: L("对话框与表单"), rows: [
+            (L("确认 / 执行主操作"), "↩"),
+            (L("取消 / 关闭"), "Esc"),
+            (L("在控件间切换"), "Tab / ⇧Tab"),
+            (L("按下按钮 / 切换勾选"), L("空格")),
+            (L("调整选项 / 弹出菜单"), L("方向键")),
         ]),
-        ShortcutHelpSection(title: "设置窗口", rows: [
+        ShortcutHelpSection(title: L("设置窗口"), rows: [
             (L("设为默认解压工具"), Shortcuts.settingsSetDefault.display),
             (L("文件类型关联…"), Shortcuts.settingsFileTypes.display),
-            ("完成并关闭", "Esc 或 ⌘W"),
-            ("密码本：添加输入框内容", "↩"),
-            ("密码本：删除选中密码", "⌫ 或 ⌘⌫"),
-            ("排除规则编辑器：离开文本框", "Tab / ⇧Tab"),
+            (L("完成并关闭"), L("Esc 或 ⌘W")),
+            (L("密码本：添加输入框内容"), "↩"),
+            (L("密码本：删除选中密码"), L("⌫ 或 ⌘⌫")),
+            (L("排除规则编辑器：离开文本框"), "Tab / ⇧Tab"),
         ]),
-        ShortcutHelpSection(title: "文件类型关联窗口", rows: [
-            ("切换当前行勾选", "空格 或 ↩"),
-            ("全选 / 全不选", "\(Shortcuts.fileTypesSelectAll.display) / \(Shortcuts.fileTypesSelectNone.display)"),
-            ("全选内置", Shortcuts.fileTypesSelectBuiltin.display),
-            ("删除自定义后缀", Shortcuts.fileTypesDeleteCustom.display),
+        ShortcutHelpSection(title: L("文件类型关联窗口"), rows: [
+            (L("切换当前行勾选"), L("空格 或 ↩")),
+            (L("全选 / 全不选"), "\(Shortcuts.fileTypesSelectAll.display) / \(Shortcuts.fileTypesSelectNone.display)"),
+            (L("全选内置"), Shortcuts.fileTypesSelectBuiltin.display),
+            (L("删除自定义后缀"), Shortcuts.fileTypesDeleteCustom.display),
             (L("应用关联"), Shortcuts.fileTypesApply.display),
-            ("完成并关闭", "Esc"),
+            (L("完成并关闭"), "Esc"),
         ]),
     ]
 
@@ -362,8 +362,8 @@ enum ShortcutHelp {
 
     static func makeAlert() -> NSAlert {
         let alert = NSAlert()
-        alert.messageText = "键盘快捷键"
-        alert.informativeText = "所有操作都可以通过键盘完成；以下为常用快捷键。"
+        alert.messageText = L("键盘快捷键")
+        alert.informativeText = L("所有操作都可以通过键盘完成；以下为常用快捷键。")
         alert.addButton(withTitle: L("好"))
         let close = alert.addButton(withTitle: L("关闭"))
         close.keyEquivalent = "\u{1b}"

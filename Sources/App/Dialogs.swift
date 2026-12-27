@@ -55,14 +55,14 @@ enum Dialogs {
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: showRemember ? 66 : 28))
         let field = NSSecureTextField(frame: NSRect(x: 0, y: showRemember ? 40 : 2, width: 280, height: 24))
         field.stringValue = initial
-        field.placeholderString = "请输入密码"
+        field.placeholderString = L("请输入密码")
         container.addSubview(field)
         var checkbox: NSButton?
         if showRemember {
-            let cb = FocusableButton(checkboxWithTitle: "记住密码", target: nil, action: nil)
+            let cb = FocusableButton(checkboxWithTitle: L("记住密码"), target: nil, action: nil)
             cb.frame = NSRect(x: 0, y: 8, width: 200, height: 20)
             cb.state = remember ? .on : .off
-            cb.toolTip = "Tab 切换焦点，空格勾选 / 取消"
+            cb.toolTip = L("Tab 切换焦点，空格勾选 / 取消")
             container.addSubview(cb)
             checkbox = cb
         }
@@ -79,8 +79,8 @@ enum Dialogs {
     /// 编辑压缩排除规则（每行一个模式）。返回规范化后的规则；取消返回 nil。
     static func promptExcludePatterns(initial: [String]) -> [String]? {
         let alert = NSAlert()
-        alert.messageText = "自定义排除规则"
-        alert.informativeText = "每行一个模式，支持 * 和 ? 通配符；对任意层级的文件和文件夹递归生效。例如：__MACOSX、.DS_Store、._*、node_modules、*.log"
+        alert.messageText = L("自定义排除规则")
+        alert.informativeText = L("每行一个模式，支持 * 和 ? 通配符；对任意层级的文件和文件夹递归生效。例如：__MACOSX、.DS_Store、._*、node_modules、*.log")
         alert.addButton(withTitle: L("确定"))
         alert.addButton(withTitle: L("取消"))
         let helper = ExcludeRulesPromptHelper(patterns: initial)

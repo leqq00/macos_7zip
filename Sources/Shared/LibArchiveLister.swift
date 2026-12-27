@@ -38,7 +38,7 @@ enum LibArchiveLister {
 
     static func list(archive: URL) throws -> ArchiveInfo {
         guard let handle = laReadNew() else {
-            throw SevenZipError.failed(code: -1, message: "无法初始化压缩包解析器")
+            throw SevenZipError.failed(code: -1, message: L("无法初始化压缩包解析器"))
         }
         defer { laReadFree(handle) }
 
@@ -55,7 +55,7 @@ enum LibArchiveLister {
 
         let openResult = archive.path.withCString { laOpenFilename(handle, $0, 10240) }
         if openResult != 0 {
-            throw mappedError(handle, fallback: "无法打开压缩包")
+            throw mappedError(handle, fallback: L("无法打开压缩包"))
         }
 
         var entries: [(key: String, node: ArchiveNode)] = []
@@ -64,12 +64,12 @@ enum LibArchiveLister {
             let result = laReadNextHeader(handle, &entry)
             if result == archiveEOF { break }
             if result < 0 && result != archiveWarn {
-                throw mappedError(handle, fallback: "无法解析压缩包")
+                throw mappedError(handle, fallback: L("无法解析压缩包"))
             }
             guard let entry else { continue }
 
             let rawPath = [laEntryPathnameUTF8Function?(entry), laEntryPathname(entry)]
-                .compactMap { $0.flatMap { String(validatingUTF8: $0) } }
+                .compactMap { $0.flatMap { String(validatingCString: $0) } }
                 .first ?? ""
             let comps = ArchiveNaming.normalizedComponents(rawPath)
             guard let name = comps.last else { continue }
@@ -88,7 +88,7 @@ enum LibArchiveLister {
                                    method: "", crc: "", attributes: isDirectory ? "D" : "", isSynthetic: false)
             entries.append((key, node))
             guard entries.count <= ListParser.defaultMaxEntries else {
-                throw SevenZipError.failed(code: -1, message: "压缩包条目数超过上限（\(ListParser.defaultMaxEntries) 项），无法在图形界面中打开")
+                throw SevenZipError.failed(code: -1, message: L("压缩包条目数超过上限（%@ 项），无法在图形界面中打开", String(describing: ListParser.defaultMaxEntries)))
             }
         }
 

@@ -110,12 +110,12 @@ final class OperationRunner {
                 detail = "\(formatBytes(processed))/\(formatBytes(total))"
                 if pct > 0.5 && pct < 99.5 {
                     let remaining = elapsed * (100.0 - pct) / pct
-                    detail += " · 大约 \(formatRemaining(remaining))"
+                    detail += L(" · 大约 %@", String(describing: formatRemaining(remaining)))
                 } else if pct >= 99.5 {
-                    detail += " · 即将完成"
+                    detail += L(" · 即将完成")
                 }
             } else {
-                detail = "已完成 \(Int(pct))%"
+                detail = L("已完成 %@%%", String(describing: Int(pct)))
             }
             Task { @MainActor [panel] in
                 panel.update(percent: pct, detail: detail)
@@ -255,8 +255,8 @@ final class OperationRunner {
 @MainActor
 enum Workflow {
     struct Dependencies {
-        var list: (URL, String?, ((Int) -> Void)?) throws -> ArchiveInfo
-        var test: (URL, String?) -> Bool
+        var list: @Sendable (URL, String?, (@Sendable (Int) -> Void)?) throws -> ArchiveInfo
+        var test: @Sendable (URL, String?) -> Bool
         var passwordCandidates: () -> [String]
         var autoSavePasswords: () -> Bool
         var promptPassword: (String, String) -> (password: String, remember: Bool)?
@@ -331,7 +331,7 @@ enum Workflow {
                                                    verify: @escaping (String) async -> Result<Value, Error>) async -> Result<(Value, String), Error> {
         var wrong = false
         while true {
-            let message = wrong ? "密码错误，请重新输入。" : "「\(archive.lastPathComponent)」已加密，请输入密码。"
+            let message = wrong ? L("密码错误，请重新输入。") : L("「%@」已加密，请输入密码。", String(describing: archive.lastPathComponent))
             guard let entered = dependencies.promptPassword(title, message) else {
                 return .failure(SevenZipError.cancelled)
             }
@@ -363,7 +363,7 @@ enum Workflow {
 
     // MARK: - 打开压缩包（含密码）
 
-    static func openArchive(at url: URL, window: NSWindow?, onProgress: ((Int) -> Void)? = nil,
+    static func openArchive(at url: URL, window: NSWindow?, onProgress: (@Sendable (Int) -> Void)? = nil,
                             completion: @escaping (Result<(ArchiveInfo, String?), Error>) -> Void) {
         Task { @MainActor in
             let result = await openArchiveResult(at: url, onProgress: onProgress)
@@ -372,9 +372,9 @@ enum Workflow {
     }
 
     /// async 版本：供打开压缩包流程与自动化测试直接 await。
-    static func openArchiveResult(at url: URL, onProgress: ((Int) -> Void)? = nil) async -> Result<(ArchiveInfo, String?), Error> {
+    static func openArchiveResult(at url: URL, onProgress: (@Sendable (Int) -> Void)? = nil) async -> Result<(ArchiveInfo, String?), Error> {
         guard FileManager.default.fileExists(atPath: url.path) else {
-            return .failure(SevenZipError.failed(code: -1, message: "文件不存在：\(url.path)"))
+            return .failure(SevenZipError.failed(code: -1, message: L("文件不存在：%@", String(describing: url.path))))
         }
         let list = dependencies.list
         let initial = await runInBackgroundResult { try list(url, nil, onProgress) }
@@ -384,7 +384,7 @@ enum Workflow {
         case .failure(let error):
             guard case SevenZipError.passwordRequired = error else { return .failure(error) }
             let candidates = dependencies.passwordCandidates()
-            let passwordResult = await findPasswordOrPrompt(archive: url, title: "请输入压缩文件的密码", candidates: candidates) { password in
+            let passwordResult = await findPasswordOrPrompt(archive: url, title: L("请输入压缩文件的密码"), candidates: candidates) { password in
                 await runInBackgroundResult { try list(url, password, onProgress) }
             }
             switch passwordResult {
@@ -431,9 +431,9 @@ enum Workflow {
             if let password, password != knownPassword { onPasswordFound?(password) }
             let title: String
             if let entries, !entries.isEmpty {
-                title = entries.count == 1 ? "正在解压「\((entries[0] as NSString).lastPathComponent)」" : "正在解压 \(entries.count) 个项目"
+                title = entries.count == 1 ? L("正在解压「%@」", String(describing: (entries[0] as NSString).lastPathComponent)) : L("正在解压 %@ 个项目", String(describing: entries.count))
             } else {
-                title = "正在解压「\(archive.lastPathComponent)」"
+                title = L("正在解压「%@」", String(describing: archive.lastPathComponent))
             }
             var total: Int64 = 0
             if let info {
@@ -449,7 +449,7 @@ enum Workflow {
                                            openFolder: openFolder) { result in
                 if case .failure(let error) = result, !isCancelled(error) {
                     // 这里保持同步弹窗：completion 会驱动 Finder 队列继续处理下一个压缩包，需等用户确认错误后再继续
-                    Dialogs.alert("解压失败", message: error.localizedDescription)
+                    Dialogs.alert(L("解压失败"), message: error.localizedDescription)
                 }
                 completion?(result)
             }
@@ -460,7 +460,7 @@ enum Workflow {
         Task { @MainActor in
             let candidates = dependencies.passwordCandidates()
             let test = dependencies.test
-            let result = await findPasswordOrPrompt(archive: archive, title: "请输入压缩文件的密码", candidates: candidates) { password in
+            let result = await findPasswordOrPrompt(archive: archive, title: L("请输入压缩文件的密码"), candidates: candidates) { password in
                 await runInBackgroundResult { () -> Result<Void, Error> in
                     if test(archive, password) { return .success(()) }
                     return .failure(SevenZipError.passwordRequired)
@@ -480,14 +480,14 @@ enum Workflow {
         let total = totalSize(of: sources)
         let title: String
         if sources.count == 1, let first = sources.first {
-            title = "正在压缩「\(first.lastPathComponent)」成「\(archive.lastPathComponent)」"
+            title = L("正在压缩「%@」成「%@」", String(describing: first.lastPathComponent), String(describing: archive.lastPathComponent))
         } else {
-            title = "正在压缩 \(sources.count) 个项目成「\(archive.lastPathComponent)」"
+            title = L("正在压缩 %@ 个项目成「%@」", String(describing: sources.count), String(describing: archive.lastPathComponent))
         }
         OperationRunner.shared.compress(archive: archive, sources: sources, options: options, title: title,
                                         totalBytes: total, deleteOriginals: deleteOriginals, openFolder: openFolder) { result in
             if case .failure(let error) = result, !isCancelled(error) {
-                Dialogs.alert("压缩失败", message: error.localizedDescription)
+                Dialogs.alert(L("压缩失败"), message: error.localizedDescription)
             }
             completion?(result)
         }
@@ -527,7 +527,7 @@ enum Workflow {
         if encrypt {
             var pw = settings.encryptPassword
             if pw.isEmpty {
-                guard let entered = Dialogs.promptPassword(title: "设置加密密码", message: "请输入用于加密压缩的密码。",
+                guard let entered = Dialogs.promptPassword(title: L("设置加密密码"), message: L("请输入用于加密压缩的密码。"),
                                                            initial: "", showRemember: true, remember: true), !entered.password.isEmpty else { return }
                 pw = entered.password
                 SettingsStore.shared.update { $0.encryptPassword = pw }
@@ -551,7 +551,7 @@ enum Workflow {
             next()
         } else {
             let dir = paths[0].deletingLastPathComponent()
-            let target = ArchiveNaming.uniqueFileURL(for: dir.appendingPathComponent("归档.\(format.fileExtension)"))
+            let target = ArchiveNaming.uniqueFileURL(for: dir.appendingPathComponent(L("归档.%@", String(describing: format.fileExtension))))
             compress(archive: target, sources: paths, options: options, deleteOriginals: false,
                      openFolder: settings.openFolderAfterCompress)
         }

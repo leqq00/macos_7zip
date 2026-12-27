@@ -94,7 +94,7 @@ extension SevenZip {
         let fm = FileManager.default
         let (cwd, names) = relativeItems(for: sources)
         guard !names.isEmpty else {
-            throw SevenZipError.failed(code: -1, message: "没有可压缩的文件")
+            throw SevenZipError.failed(code: -1, message: L("没有可压缩的文件"))
         }
         let existed = fm.fileExists(atPath: archive.path)
         try? fm.createDirectory(at: archive.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -153,7 +153,7 @@ extension SevenZip {
                        register: ((Process) -> Void)? = nil) throws -> String {
         guard !entries.isEmpty else { return "" }
         if isWrappedTar(archive) {
-            throw SevenZipError.failed(code: -1, message: "该格式不支持修改压缩包内容")
+            throw SevenZipError.failed(code: -1, message: L("该格式不支持修改压缩包内容"))
         }
         var args = ["d", "-sccUTF-8", "-bsp1", "-bb0", "-y"]
         // 加密 7z（尤其是加密文件头）执行删除/重命名需要密码
@@ -168,7 +168,7 @@ extension SevenZip {
     @discardableResult
     func renameEntry(archive: URL, from: String, to: String, password: String? = nil) throws -> String {
         if isWrappedTar(archive) {
-            throw SevenZipError.failed(code: -1, message: "该格式不支持修改压缩包内容")
+            throw SevenZipError.failed(code: -1, message: L("该格式不支持修改压缩包内容"))
         }
         var args = ["rn", "-sccUTF-8", "-y"]
         if let password, !password.isEmpty { args.append("-p\(password)") }

@@ -22,10 +22,9 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
     private var loadGeneration = 0
     private var didSetInitialSplit = false
     var viewMode: ViewMode = .list
-    private var observers: [NSObjectProtocol] = []
 
     /// 线程安全地保存/取消当前预览进程（extractData 的 register 在后台线程回调）。
-    private final class PreviewProcessBox {
+    private final class PreviewProcessBox: @unchecked Sendable {
         private let lock = NSLock()
         private var process: Process?
         func set(_ p: Process) {
@@ -77,16 +76,11 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         super.init(window: win)
         win.delegate = self
         setupUI()
-        observers.append(NotificationCenter.default.addObserver(forName: .archivesDidChange, object: nil, queue: .main) { [weak self] note in
-            self?.handleArchivesDidChange(note)
-        })
+        NotificationCenter.default.addObserver(self, selector: #selector(archivesDidChange(_:)),
+                                               name: .archivesDidChange, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    deinit {
-        for o in observers { NotificationCenter.default.removeObserver(o) }
-    }
 
     // MARK: - 界面搭建
 
@@ -361,8 +355,8 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
-        panel.prompt = "打开"
-        panel.message = "请选择要打开的压缩包"
+        panel.prompt = L("打开")
+        panel.message = L("请选择要打开的压缩包")
         if panel.runModal() == .OK { handleOpenURLs(panel.urls) }
     }
 
@@ -372,7 +366,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.prompt = L("压缩")
-        panel.message = "请选择需要压缩的文件或文件夹"
+        panel.message = L("请选择需要压缩的文件或文件夹")
         guard panel.runModal() == .OK, !panel.urls.isEmpty, let w = window else { return }
         Workflow.showCompressDialog(sources: panel.urls, window: w)
     }
@@ -403,7 +397,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         let generation = loadGeneration
         loadingArchive = true
         window?.title = target.lastPathComponent
-        toolbarView.titleLabel.stringValue = "正在打开…"
+        toolbarView.titleLabel.stringValue = L("正在打开…")
         Workflow.openArchive(at: target, window: window, onProgress: { [weak self] count in
             // 进度回调来自后台列表线程：切回主 Actor 且忽略过期加载请求
             Task { @MainActor [weak self] in
@@ -429,7 +423,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
                     self.toolbarView.titleLabel.stringValue = self.archiveInfo?.displayName ?? "7-Zip GUI"
                 }
                 if !Workflow.isCancelled(error) {
-                    Dialogs.alert("无法打开压缩包", message: "「\(target.lastPathComponent)」：\(error.localizedDescription)", window: self.window)
+                    Dialogs.alert(L("无法打开压缩包"), message: "「\(target.lastPathComponent)」：\(error.localizedDescription)", window: self.window)
                 }
             }
         }
@@ -513,7 +507,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
                 if !FileManager.default.fileExists(atPath: url.path) {
                     self.resetToWelcome()
                 } else {
-                    self.statusLabel.stringValue = "刷新失败：\(error.localizedDescription)"
+                    self.statusLabel.stringValue = L("刷新失败：%@", String(describing: error.localizedDescription))
                 }
             }
         }
@@ -682,18 +676,18 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
             statusLabel.stringValue = ""
             return
         }
-        var text = "压缩包大小: \(formatBytes(info.physicalSize))，共 \(info.fileCount) 个文件，\(info.folderCount) 个文件夹"
-        if info.junkCount > 0 { text += "，包括 \(info.junkCount) 个系统隐藏文件" }
+        var text = L("压缩包大小: %@，共 %@ 个文件，%@ 个文件夹", String(describing: formatBytes(info.physicalSize)), String(describing: info.fileCount), String(describing: info.folderCount))
+        if info.junkCount > 0 { text += L("，包括 %@ 个系统隐藏文件", String(describing: info.junkCount)) }
         let nodes = selectedNodes()
         if !nodes.isEmpty {
             let files = nodes.filter { !$0.isDirectory }.count
             let folders = nodes.filter { $0.isDirectory }.count
             if folders == 0 {
-                text += " | 已选择 \(files) 个文件"
+                text += L(" | 已选择 %@ 个文件", String(describing: files))
             } else if files == 0 {
-                text += " | 已选择 \(folders) 个文件夹"
+                text += L(" | 已选择 %@ 个文件夹", String(describing: folders))
             } else {
-                text += " | 已选择 \(files) 个文件和 \(folders) 个文件夹"
+                text += L(" | 已选择 %@ 个文件和 %@ 个文件夹", String(describing: files), String(describing: folders))
             }
         }
         statusLabel.stringValue = text
@@ -724,7 +718,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
             return
         }
         if node.isEncrypted && (archivePassword ?? "").isEmpty {
-            previewPane.showMessage("此文件已加密，需要密码才能预览")
+            previewPane.showMessage(L("此文件已加密，需要密码才能预览"))
             return
         }
         if node.size > 32 * 1024 * 1024 {
@@ -847,12 +841,12 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         guard let info = archiveInfo, let url = archiveURL else { return }
         let nodes = selectedNodes()
         guard !nodes.isEmpty else {
-            Dialogs.alert("请选择要解压的文件", message: "请先在列表中选择需要解压的文件或文件夹。", style: .informational, window: window)
+            Dialogs.alert(L("请选择要解压的文件"), message: L("请先在列表中选择需要解压的文件或文件夹。"), style: .informational, window: window)
             return
         }
         let entries = realEntryPaths(for: nodes)
         guard !entries.isEmpty else { return }
-        Workflow.showExtractDialog(archive: url, info: info, entries: entries, title: "解压所选",
+        Workflow.showExtractDialog(archive: url, info: info, entries: entries, title: L("解压所选"),
                                    window: window, knownPassword: archivePassword) { [weak self] pw in
             self?.archivePassword = pw
         }
@@ -870,7 +864,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         guard let info = archiveInfo, let url = archiveURL else { return }
         let fmt = info.format.lowercased()
         guard fmt == "7z" || fmt == "zip" || fmt == "tar" else {
-            Dialogs.alert("不支持添加", message: "\(info.format) 格式不支持向压缩包内添加文件。", window: window)
+            Dialogs.alert(L("不支持添加"), message: L("%@ 格式不支持向压缩包内添加文件。", String(describing: info.format)), window: window)
             return
         }
         let panel = NSOpenPanel()
@@ -878,12 +872,12 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.prompt = L("添加")
-        panel.message = "请选择需要添加的文件"
+        panel.message = L("请选择需要添加的文件")
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
 
         var password = archivePassword
         if info.hasEncryptedEntries && (password ?? "").isEmpty {
-            guard let entered = Dialogs.promptPassword(title: "请输入压缩包的密码", message: "该压缩包已加密，添加文件需要密码。", showRemember: false) else { return }
+            guard let entered = Dialogs.promptPassword(title: L("请输入压缩包的密码"), message: L("该压缩包已加密，添加文件需要密码。"), showRemember: false) else { return }
             password = entered.password
         }
         let settings = SettingsStore.shared.settings
@@ -903,11 +897,11 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         let sources = panel.urls
         let total = Workflow.totalSize(of: sources)
         OperationRunner.shared.compress(archive: url, sources: sources, options: options,
-                                        title: "正在向「\(info.displayName)」添加 \(sources.count) 个项目",
+                                        title: L("正在向「%@」添加 %@ 个项目", String(describing: info.displayName), String(describing: sources.count)),
                                         totalBytes: total, deleteOriginals: false, openFolder: false) { [weak self] result in
             // 成功后由 OperationRunner 发出 .archivesDidChange 统一刷新，不再手动重复刷新
             if case .failure(let error) = result, !Workflow.isCancelled(error) {
-                Dialogs.alert("添加失败", message: error.localizedDescription, window: self?.window)
+                Dialogs.alert(L("添加失败"), message: error.localizedDescription, window: self?.window)
             }
         }
     }
@@ -918,7 +912,7 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         guard !nodes.isEmpty else { return }
         let paths = realEntryPaths(for: nodes)
         guard !paths.isEmpty else { return }
-        guard Dialogs.confirm("确定删除所选条目？", message: "选择的文件将会从压缩包中删除，且不可恢复，是否确定删除？", okTitle: L("删除"), destructive: true) else { return }
+        guard Dialogs.confirm(L("确定删除所选条目？"), message: L("选择的文件将会从压缩包中删除，且不可恢复，是否确定删除？"), okTitle: L("删除"), destructive: true) else { return }
         performDelete(archive: url, paths: paths)
     }
 
@@ -926,16 +920,16 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
         guard let info = archiveInfo, let url = archiveURL else { return }
         let junk = info.junkRootPaths
         guard !junk.isEmpty else {
-            Dialogs.alert("没有可清理的文件", message: "压缩包内没有发现系统隐藏文件（__MACOSX、.DS_Store、._* 等）。", style: .informational, window: window)
+            Dialogs.alert(L("没有可清理的文件"), message: L("压缩包内没有发现系统隐藏文件（__MACOSX、.DS_Store、._* 等）。"), style: .informational, window: window)
             return
         }
-        guard Dialogs.confirm("确定清理系统隐藏文件？", message: "将从压缩包中删除 \(junk.count) 个系统隐藏条目，且不可恢复。", okTitle: L("清理"), destructive: true) else { return }
+        guard Dialogs.confirm(L("确定清理系统隐藏文件？"), message: L("将从压缩包中删除 %@ 个系统隐藏条目，且不可恢复。", String(describing: junk.count)), okTitle: L("清理"), destructive: true) else { return }
         performDelete(archive: url, paths: junk)
     }
 
     /// 在后台修改压缩包内容（删除 / 重命名共用）：通过 .archivesDidChange 通知统一刷新（仅发一次，携带来源窗口与期望选中项）。
     private func mutateArchive(archive: URL, selecting paths: Set<String> = [], failureTitle: String,
-                               work: @escaping () throws -> Void) {
+                               work: @escaping @Sendable () throws -> Void) {
         let origin = ObjectIdentifier(self)
         runInBackground(work) { [weak self] result in
             switch result {
@@ -951,19 +945,19 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
     private func performDelete(archive: URL, paths: [String]) {
         // 加密 7z 的删除需要密码（archivePassword 在打开加密包时已获得）
         let password = archivePassword
-        mutateArchive(archive: archive, failureTitle: "删除失败") {
+        mutateArchive(archive: archive, failureTitle: L("删除失败")) {
             try SevenZip.shared.deleteEntries(archive: archive, entries: paths, password: password)
         }
     }
 
     private func renameSelected() {
         guard let url = archiveURL, let node = selectedNodes().first(where: { !$0.isSynthetic }) else { return }
-        guard let newName = Dialogs.promptText(title: "重命名", message: "请输入新的名称：", initial: node.name, placeholder: "新名称"),
+        guard let newName = Dialogs.promptText(title: L("重命名"), message: L("请输入新的名称："), initial: node.name, placeholder: L("新名称")),
               newName != node.name, newName != ".", newName != "..", !newName.contains("/"), !newName.contains(":") else { return }
         let parentPath = (node.path as NSString).deletingLastPathComponent
         let newPath = parentPath.isEmpty ? newName : parentPath + "/" + newName
         let password = archivePassword
-        mutateArchive(archive: url, selecting: [newPath], failureTitle: "重命名失败") {
+        mutateArchive(archive: url, selecting: [newPath], failureTitle: L("重命名失败")) {
             try SevenZip.shared.renameEntry(archive: url, from: node.path, to: newPath, password: password)
         }
     }
@@ -1007,6 +1001,16 @@ final class ArchiveWindowController: NSWindowController, NSWindowDelegate, NSOut
 
     func windowWillClose(_ notification: Notification) {
         cancelPreviewWork()
+        removeObservers()
         WindowManager.shared.controllerClosed(self)
+    }
+
+    /// 主 Actor 的 deinit 是 nonisolated；统一在窗口关闭时移除 selector 观察者。
+    private func removeObservers() {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func archivesDidChange(_ notification: Notification) {
+        handleArchivesDidChange(notification)
     }
 }

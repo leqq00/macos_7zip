@@ -190,7 +190,7 @@ enum EngineeringTests {
                                         hasEncryptedEntries: true, solid: false, method: "")
             let originalWorkflowDeps = Workflow.dependencies
             defer { Workflow.dependencies = originalWorkflowDeps }
-            final class PasswordProbe {
+            final class PasswordProbe: @unchecked Sendable {
                 var attempts: [String?] = []
                 var remembered: [String] = []
                 var prompts: [String] = []
@@ -275,9 +275,11 @@ enum EngineeringTests {
             progressOpts.level = 1
             progressOpts.excludeJunk = false
             try SevenZip.shared.add(archive: progressZip, sources: [progressSource], options: progressOpts)
-            var reportedCounts: [Int] = []
-            let progressInfo = try SevenZip.shared.list(archive: progressZip, onProgress: { reportedCounts.append($0) })
-            check(progressInfo.fileCount == 1 && reportedCounts.last == 1, "流式 list 通过 onProgress 报告条目数")
+            let reportedCounts = LockedBox<[Int]>([])
+            let progressInfo = try SevenZip.shared.list(archive: progressZip, onProgress: { count in
+                reportedCounts.withLock { $0.append(count) }
+            })
+            check(progressInfo.fileCount == 1 && reportedCounts.withLock { $0.last } == 1, "流式 list 通过 onProgress 报告条目数")
 
             // 9. OperationRunner 排队任务取消：取消后未开始的排队任务不再执行
             let started = DispatchSemaphore(value: 0)

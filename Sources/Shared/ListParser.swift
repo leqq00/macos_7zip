@@ -31,7 +31,7 @@ struct ListParser {
         while let nl = buffer[consumed...].firstIndex(of: 0x0A) {
             let lineBytes = buffer[consumed..<nl]
             guard lineBytes.count <= ListParser.maxLineLength else {
-                throw SevenZipError.failed(code: -1, message: "压缩包列表输出行过长，无法解析")
+                throw SevenZipError.failed(code: -1, message: L("压缩包列表输出行过长，无法解析"))
             }
             let line = String(decoding: lineBytes, as: UTF8.self).replacingOccurrences(of: "\r", with: "")
             try process(line: line)
@@ -39,7 +39,7 @@ struct ListParser {
         }
         if consumed > 0 { buffer.removeFirst(consumed) }
         guard buffer.count <= ListParser.maxLineLength else {
-            throw SevenZipError.failed(code: -1, message: "压缩包列表输出行过长，无法解析")
+            throw SevenZipError.failed(code: -1, message: L("压缩包列表输出行过长，无法解析"))
         }
     }
 
@@ -83,7 +83,7 @@ struct ListParser {
                                attributes: attrs, isSynthetic: false)
         entries.append((key, node))
         guard entries.count <= maxEntries else {
-            throw SevenZipError.failed(code: -1, message: "压缩包条目数超过上限（\(maxEntries) 项），无法在图形界面中打开")
+            throw SevenZipError.failed(code: -1, message: L("压缩包条目数超过上限（%@ 项），无法在图形界面中打开", String(describing: maxEntries)))
         }
     }
 
@@ -99,7 +99,7 @@ struct ListParser {
             if sevenZipOutputIndicatesPasswordIssue(diagnostic) {
                 throw SevenZipError.passwordRequired
             }
-            throw SevenZipError.failed(code: 2, message: "无法解析压缩包列表")
+            throw SevenZipError.failed(code: 2, message: L("无法解析压缩包列表"))
         }
         let physical = Int64((header["Physical Size"] ?? "").trimmingCharacters(in: .whitespaces))
         let format = header["Type"] ?? archive.pathExtension

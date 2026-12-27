@@ -55,7 +55,7 @@ extension SevenZip {
     /// 缓存按压缩包路径 + mtime + size 失效，并按最近使用淘汰，避免长期运行占用过多临时磁盘。
     func innerTar(for archive: URL, force: Bool = false) throws -> URL {
         guard force || isWrappedTar(archive) else {
-            throw SevenZipError.failed(code: -1, message: "不是 tar 包裹的压缩包")
+            throw SevenZipError.failed(code: -1, message: L("不是 tar 包裹的压缩包"))
         }
         let fm = FileManager.default
         let attrs = try? fm.attributesOfItem(atPath: archive.path)
@@ -107,7 +107,7 @@ extension SevenZip {
     func streamExtractToFile(archive: URL, destination: URL) throws {
         guard binaryExists else { throw SevenZipError.toolNotFound }
         guard FileManager.default.createFile(atPath: destination.path, contents: nil) else {
-            throw SevenZipError.failed(code: -1, message: "无法创建临时缓存文件")
+            throw SevenZipError.failed(code: -1, message: L("无法创建临时缓存文件"))
         }
         let handle = try FileHandle(forWritingTo: destination)
         defer { try? handle.close() }
@@ -123,22 +123,17 @@ extension SevenZip {
         }
         // 必须与进程并行读取 stderr：若等进程退出后再读，stderr 超过管道缓冲会死锁
         let group = DispatchGroup()
-        let lock = NSLock()
-        var errData = Data()
+        let errBox = LockedBox(Data())
         group.enter()
         DispatchQueue.global(qos: .userInitiated).async {
             let data = errPipe.fileHandleForReading.readDataToEndOfFile()
-            lock.lock()
-            errData = data
-            lock.unlock()
+            errBox.withLock { $0 = data }
             group.leave()
         }
         process.waitUntilExit()
         group.wait()
         if process.terminationStatus != 0 {
-            lock.lock()
-            let raw = errData
-            lock.unlock()
+            let raw = errBox.withLock { $0 }
             let message = cleanError(String(decoding: raw, as: UTF8.self))
             if process.terminationReason == .uncaughtSignal || process.terminationStatus == 255 {
                 throw SevenZipError.cancelled
@@ -154,7 +149,7 @@ extension SevenZip {
     /// 列出压缩包内容。密码错误/需要密码时抛出 `SevenZipError.passwordRequired`。
     /// 列表输出按行流式解析（不把完整 `-slt` 文本读入内存），条目数/单行长度超限时给出明确错误；
     /// `onProgress` 报告已解析条目数（节流约 100ms）。
-    func list(archive: URL, password: String? = nil, onProgress: ((Int) -> Void)? = nil) throws -> ArchiveInfo {
+    func list(archive: URL, password: String? = nil, onProgress: (@Sendable (Int) -> Void)? = nil) throws -> ArchiveInfo {
         // 标准结尾的 tar 包裹（.tar.gz/.tgz/...）：先用进程内 libarchive 直接读取内部条目，
         // 避免列表时把整个 tar 解到临时目录（打开大包更快、不占双倍磁盘）。
         if ArchiveNaming.isWrappedTarFile(archive), let info = try? LibArchiveLister.list(archive: archive) {
@@ -199,7 +194,7 @@ extension SevenZip {
     /// 启动 7zz 列表命令：stdout 在当前线程流式喂给 ListParser，stderr 在后台并发读取；
     /// stdout/stderr 仅保留有界诊断文本（各 64KB）用于密码/错误识别。
     private func runListStreaming(args: [String], archive: URL, fallbackName: String?,
-                                  onProgress: ((Int) -> Void)?, maxEntries: Int) throws -> ArchiveInfo {
+                                  onProgress: (@Sendable (Int) -> Void)?, maxEntries: Int) throws -> ArchiveInfo {
         guard binaryExists else { throw SevenZipError.toolNotFound }
         let process = Process()
         process.executableURL = binaryURL
@@ -214,14 +209,11 @@ extension SevenZip {
         }
 
         let errGroup = DispatchGroup()
-        let errLock = NSLock()
-        var errData = Data()
+        let errBox = LockedBox(Data())
         errGroup.enter()
         DispatchQueue.global(qos: .userInitiated).async {
             let data = errPipe.fileHandleForReading.readDataToEndOfFile()
-            errLock.lock()
-            errData = data.count > 65536 ? data.prefix(65536) : data
-            errLock.unlock()
+            errBox.withLock { $0 = data.count > 65536 ? Data(data.prefix(65536)) : data }
             errGroup.leave()
         }
 
@@ -252,9 +244,7 @@ extension SevenZip {
         errGroup.wait()
 
         if let parseError { throw parseError }
-        errLock.lock()
-        let err = errData
-        errLock.unlock()
+        let err = errBox.withLock { $0 }
         let outcome = RunOutcome(exitCode: process.terminationStatus,
                                  terminationReason: process.terminationReason,
                                  stdout: String(decoding: diagnostic, as: UTF8.self),

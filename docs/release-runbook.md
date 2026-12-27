@@ -42,5 +42,5 @@ export NOTARY_PROFILE="notary-profile"   # 先执行 xcrun notarytool store-cred
 
 ## 5. 已知限制
 
-- 界面文案已完成本地化基础设施与主要菜单/工具栏/解压对话框/格式目录/错误信息的包装（zh-Hans 为源语言，en 提供翻译）；剩余动态状态消息与设置/压缩/文件类型窗口的部分文案仍为中文，后续按窗口继续迁移。
-- `CompressSheetController`、设置窗口、文件类型窗口仍为手算 frame 布局；解压对话框已迁移 NSStackView + Auto Layout，其余窗口按迭代迁移。
+- 界面文案已全部通过 `L()` 包装（zh-Hans 为源语言，en 提供完整翻译），`.lproj` 资源随主应用与两个扩展一起打包；新增文案需同步补 `Resources/en.lproj/Localizable.strings`。
+- 解压/压缩对话框、设置窗口、文件类型窗口均使用 NSStackView / NSGridView + Auto Layout；`make snapshots` 渲染后请人工目检布局是否溢出。

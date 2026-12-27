@@ -9,6 +9,7 @@ private struct ToggleSetting {
 }
 
 /// 一个密码本（解压 / 压缩各一份）：统一表格展示、增删与持久化。
+@MainActor
 private final class PasswordBook {
     let title: String
     let tableTag: Int
@@ -41,9 +42,9 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         ToggleSetting(key: "openFolderAfterExtract", title: L("解压完成后打开文件夹"), keyPath: \.openFolderAfterExtract),
         ToggleSetting(key: "deleteArchiveAfterExtract", title: L("解压完成后删除原压缩包"), keyPath: \.deleteArchiveAfterExtract),
         ToggleSetting(key: "openFolderAfterCompress", title: L("压缩完成后打开文件夹"), keyPath: \.openFolderAfterCompress),
-        ToggleSetting(key: "addDateToArchiveName", title: "压缩时在包名后添加当前日期", keyPath: \.addDateToArchiveName),
-        ToggleSetting(key: "autoTryPasswords", title: "打开加密压缩包时，自动尝试密码本里的密码", keyPath: \.autoTryPasswords),
-        ToggleSetting(key: "autoSavePasswords", title: "自动保存输入正确的密码", keyPath: \.autoSavePasswords),
+        ToggleSetting(key: "addDateToArchiveName", title: L("压缩时在包名后添加当前日期"), keyPath: \.addDateToArchiveName),
+        ToggleSetting(key: "autoTryPasswords", title: L("打开加密压缩包时，自动尝试密码本里的密码"), keyPath: \.autoTryPasswords),
+        ToggleSetting(key: "autoSavePasswords", title: L("自动保存输入正确的密码"), keyPath: \.autoSavePasswords),
         ToggleSetting(key: "excludeJunkWhenCompressing", title: L("压缩时排除忽略文件"), keyPath: \.excludeJunkWhenCompressing),
     ]
 
@@ -63,22 +64,22 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         let height: CGFloat = 820
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
                            styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        win.title = "设置"
+        win.title = L("设置")
         win.center()
         win.isReleasedWhenClosed = false
         super.init(window: win)
         buildUI(width: width, height: height)
         reloadFromSettings()
         // 外部（压缩对话框等）修改设置时同步界面，避免设置窗口显示陈旧状态
-        settingsObserver = NotificationCenter.default.addObserver(forName: SettingsStore.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.syncExternalChanges() }
-        }
+        NotificationCenter.default.addObserver(self, selector: #selector(settingsDidChange(_:)),
+                                               name: SettingsStore.didChangeNotification, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    deinit {
-        if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
+    /// selector 观察者由 NotificationCenter 在主线程投递，dealloc 时自动注销（无需在 nonisolated deinit 中访问）。
+    @objc private func settingsDidChange(_ notification: Notification) {
+        syncExternalChanges()
     }
 
     /// 仅同步未在编辑中的控件：正在输入的文本框不被覆盖，避免打断光标与输入。
@@ -113,94 +114,108 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     private var checkboxRefs: [String: NSButton] = [:]
     private let threadsField = NSTextField()
     private let threadsStepper = FocusableStepper()
-    private var settingsObserver: NSObjectProtocol?
 
     private func buildUI(width: CGFloat, height: CGFloat) {
         let content = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         window?.contentView = content
 
-        let generalTitle = NSTextField(labelWithString: L("通用"))
-        generalTitle.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
-        generalTitle.frame = NSRect(x: 20, y: 16, width: 200, height: 18)
-        content.addSubview(generalTitle)
+        let mainStack = NSStackView()
+        mainStack.orientation = .vertical
+        mainStack.alignment = .leading
+        mainStack.spacing = 10
+        mainStack.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(mainStack)
 
-        // 收集所有可交互控件，最后串成 Tab 焦点循环
         var keyLoop: [NSView] = []
-        var y: CGFloat = 44
+        func sectionTitle(_ text: String) -> NSTextField {
+            let label = NSTextField(labelWithString: text)
+            label.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+            return label
+        }
+        func hint(_ text: String, size: CGFloat = 11) -> NSTextField {
+            let label = NSTextField(labelWithString: text)
+            label.font = NSFont.systemFont(ofSize: size)
+            label.textColor = .secondaryLabelColor
+            label.lineBreakMode = .byTruncatingTail
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            return label
+        }
+        func hStack(_ views: [NSView], spacing: CGFloat = 8) -> NSStackView {
+            let row = NSStackView(views: views)
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = spacing
+            return row
+        }
+        func separator() -> NSBox {
+            let box = NSBox()
+            box.boxType = .separator
+            box.translatesAutoresizingMaskIntoConstraints = false
+            return box
+        }
+
+        mainStack.addArrangedSubview(sectionTitle(L("通用")))
+
+        // 通用开关（表驱动：新增开关只需在 toggles 中加一行）；排除规则紧跟在排除开关下方
         for toggle in toggles {
             let cb = FocusableButton(checkboxWithTitle: toggle.title, target: self, action: #selector(checkboxChanged(_:)))
             cb.font = NSFont.systemFont(ofSize: 13)
-            cb.sizeToFit()
-            cb.frame.origin = NSPoint(x: 24, y: y)
             cb.identifier = NSUserInterfaceItemIdentifier(toggle.key)
-            content.addSubview(cb)
             checkboxRefs[toggle.key] = cb
             keyLoop.append(cb)
-            y += 26
 
-            guard toggle.key == "excludeJunkWhenCompressing" else { continue }
-            // 压缩排除规则紧跟在开关下方：可自定义模式，每行一条，7zz 以 -xr! 递归匹配任意层级
-            let excludeHint = NSTextField(labelWithString: "排除模式（每行一个，支持 * ? 通配符，递归匹配任意层级，如 .DS_Store、node_modules、*.log）：")
-            excludeHint.font = NSFont.systemFont(ofSize: 11)
-            excludeHint.textColor = .secondaryLabelColor
-            excludeHint.lineBreakMode = .byTruncatingTail
-            excludeHint.frame = NSRect(x: 44, y: y, width: width - 68, height: 16)
-            content.addSubview(excludeHint)
-            y += 20
-
-            excludeEditor.frame = NSRect(x: 44, y: y, width: width - 68, height: 136)
+            guard toggle.key == "excludeJunkWhenCompressing" else {
+                mainStack.addArrangedSubview(cb)
+                continue
+            }
+            let excludeHint = hint(L("排除模式（每行一个，支持 * ? 通配符，递归匹配任意层级，如 .DS_Store、node_modules、*.log）："))
+            excludeEditor.frame = NSRect(x: 0, y: 0, width: 592, height: 136)
+            excludeEditor.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                excludeEditor.widthAnchor.constraint(equalToConstant: 592),
+                excludeEditor.heightAnchor.constraint(equalToConstant: 136),
+                excludeHint.widthAnchor.constraint(equalToConstant: 592),
+            ])
             excludeEditor.onTextChanged = { text in
                 let patterns = CompressionExclusions.parse(text)
                 if patterns != SettingsStore.shared.settings.compressExcludePatterns {
                     SettingsStore.shared.update { $0.compressExcludePatterns = patterns }
                 }
             }
-            content.addSubview(excludeEditor)
             keyLoop.append(excludeEditor.textView)
-            y += 144
 
             let excludeReset = FocusableButton(title: L("恢复默认"), target: self, action: #selector(resetExcludePatterns))
             excludeReset.bezelStyle = .rounded
             excludeReset.controlSize = .small
             excludeReset.font = NSFont.systemFont(ofSize: 12)
-            excludeReset.toolTip = "恢复默认排除规则"
-            excludeReset.frame = NSRect(x: 44, y: y, width: 84, height: 24)
-            content.addSubview(excludeReset)
+            excludeReset.toolTip = L("恢复默认排除规则")
             keyLoop.append(excludeReset)
-            let excludeSaveHint = NSTextField(labelWithString: L("修改会自动保存"))
-            excludeSaveHint.font = NSFont.systemFont(ofSize: 11)
-            excludeSaveHint.textColor = .secondaryLabelColor
-            excludeSaveHint.frame = NSRect(x: 138, y: y + 4, width: 200, height: 16)
-            content.addSubview(excludeSaveHint)
-            y += 36
+            let resetRow = hStack([excludeReset, hint(L("修改会自动保存"))], spacing: 10)
+
+            let group = NSStackView(views: [cb, excludeHint, excludeEditor, resetRow])
+            group.orientation = .vertical
+            group.alignment = .leading
+            group.spacing = 6
+            mainStack.addArrangedSubview(group)
         }
 
-        let threadsLabel = NSTextField(labelWithString: "压缩时调用 CPU 线程数：")
+        let threadsLabel = NSTextField(labelWithString: L("压缩时调用 CPU 线程数："))
         threadsLabel.font = NSFont.systemFont(ofSize: 13)
-        threadsLabel.frame = NSRect(x: 24, y: y + 3, width: 190, height: 18)
-        content.addSubview(threadsLabel)
         threadsField.font = NSFont.systemFont(ofSize: 13)
         threadsField.bezelStyle = .roundedBezel
         threadsField.alignment = .right
-        threadsField.frame = NSRect(x: 218, y: y, width: 50, height: 24)
         threadsField.target = self
         threadsField.action = #selector(threadsChanged)
-        content.addSubview(threadsField)
+        threadsField.widthAnchor.constraint(equalToConstant: 50).isActive = true
         threadsStepper.minValue = 0
         threadsStepper.maxValue = 64
         threadsStepper.increment = 1
-        threadsStepper.frame = NSRect(x: 270, y: y - 1, width: 16, height: 26)
         threadsStepper.target = self
         threadsStepper.action = #selector(threadsStepperChanged)
-        content.addSubview(threadsStepper)
         keyLoop.append(threadsField)
         keyLoop.append(threadsStepper)
-        let threadsHint = NSTextField(labelWithString: L("0 = 自动（使用全部核心）"))
-        threadsHint.font = NSFont.systemFont(ofSize: 11)
-        threadsHint.textColor = .secondaryLabelColor
-        threadsHint.frame = NSRect(x: 294, y: y + 4, width: 220, height: 16)
-        content.addSubview(threadsHint)
-        y += 34
+        let threadsRow = hStack([threadsLabel, threadsField, threadsStepper, hint(L("0 = 自动（使用全部核心）"))], spacing: 6)
+        mainStack.addArrangedSubview(threadsRow)
 
         setDefaultButton.target = self
         setDefaultButton.action = #selector(setDefaultClicked)
@@ -208,42 +223,32 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         setDefaultButton.font = NSFont.systemFont(ofSize: 12)
         setDefaultButton.keyEquivalent = Shortcuts.settingsSetDefault.key
         setDefaultButton.keyEquivalentModifierMask = Shortcuts.settingsSetDefault.modifiers
-        setDefaultButton.toolTip = "将全部内置压缩格式设为默认打开方式（\(Shortcuts.settingsSetDefault.display)）"
-        setDefaultButton.frame = NSRect(x: 24, y: y, width: 150, height: 26)
-        content.addSubview(setDefaultButton)
+        setDefaultButton.toolTip = L("将全部内置压缩格式设为默认打开方式（%@）", String(describing: Shortcuts.settingsSetDefault.display))
         let fileTypesButton = FocusableButton(title: L("文件类型关联…"), target: self, action: #selector(showFileTypesClicked))
         fileTypesButton.bezelStyle = .rounded
         fileTypesButton.font = NSFont.systemFont(ofSize: 12)
         fileTypesButton.keyEquivalent = Shortcuts.settingsFileTypes.key
         fileTypesButton.keyEquivalentModifierMask = Shortcuts.settingsFileTypes.modifiers
-        fileTypesButton.toolTip = "管理压缩包后缀与默认打开方式（\(Shortcuts.settingsFileTypes.display)）"
-        fileTypesButton.frame = NSRect(x: 182, y: y, width: 132, height: 26)
-        content.addSubview(fileTypesButton)
+        fileTypesButton.toolTip = L("管理压缩包后缀与默认打开方式（%@）", String(describing: Shortcuts.settingsFileTypes.display))
         keyLoop.append(setDefaultButton)
         keyLoop.append(fileTypesButton)
         defaultStatusLabel.font = NSFont.systemFont(ofSize: 11)
         defaultStatusLabel.textColor = .secondaryLabelColor
         defaultStatusLabel.lineBreakMode = .byTruncatingTail
-        defaultStatusLabel.frame = NSRect(x: 324, y: y + 5, width: width - 344, height: 16)
-        content.addSubview(defaultStatusLabel)
-        y += 38
+        defaultStatusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        defaultStatusLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 180).isActive = true
+        let defaultsRow = hStack([setDefaultButton, fileTypesButton, defaultStatusLabel], spacing: 8)
+        mainStack.addArrangedSubview(defaultsRow)
 
-        let sep1 = NSBox(frame: NSRect(x: 20, y: y, width: width - 40, height: 1))
-        sep1.boxType = .separator
-        content.addSubview(sep1)
-        y += 12
+        let sep1 = separator()
+        mainStack.addArrangedSubview(sep1)
+        sep1.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
 
-        let bookTitle = NSTextField(labelWithString: L("密码本"))
-        bookTitle.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
-        bookTitle.frame = NSRect(x: 20, y: y, width: 200, height: 18)
-        content.addSubview(bookTitle)
-        y += 26
+        mainStack.addArrangedSubview(sectionTitle(L("密码本")))
 
-        func buildBook(_ book: PasswordBook, x: CGFloat) {
+        func buildBook(_ book: PasswordBook) -> NSStackView {
             let label = NSTextField(labelWithString: book.title)
             label.font = NSFont.systemFont(ofSize: 12, weight: .medium)
-            label.frame = NSRect(x: x, y: y, width: 200, height: 16)
-            content.addSubview(label)
 
             let table = book.table
             let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("password"))
@@ -257,89 +262,91 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             table.tag = book.tableTag
             table.allowsMultipleSelection = false
             table.onDeleteKey = { [weak self] in self?.deleteSelectedPassword(in: book) }
-            let scroll = NSScrollView(frame: NSRect(x: x, y: y + 22, width: 292, height: 130))
+            table.frame = NSRect(x: 0, y: 0, width: 292, height: 130)
+            let scroll = NSScrollView()
             scroll.hasVerticalScroller = true
             scroll.autohidesScrollers = true
             scroll.borderType = .bezelBorder
             scroll.documentView = table
-            content.addSubview(scroll)
+            scroll.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                scroll.widthAnchor.constraint(equalToConstant: 292),
+                scroll.heightAnchor.constraint(equalToConstant: 130),
+            ])
             keyLoop.append(table)
 
             let field = book.field
             field.font = NSFont.systemFont(ofSize: 13)
             field.bezelStyle = .roundedBezel
             field.placeholderString = L("输入新密码")
-            field.frame = NSRect(x: x, y: y + 160, width: 180, height: 24)
             field.tag = book.tableTag
             field.target = self
             field.action = #selector(addPasswordFromField(_:))
-            field.toolTip = "输入密码后按回车添加（↩）"
-            content.addSubview(field)
+            field.toolTip = L("输入密码后按回车添加（↩）")
+            field.widthAnchor.constraint(equalToConstant: 180).isActive = true
             keyLoop.append(field)
 
             let add = FocusableButton(title: L("添加"), target: self, action: #selector(addPassword(_:)))
             add.bezelStyle = .rounded
             add.controlSize = .small
             add.font = NSFont.systemFont(ofSize: 12)
-            add.toolTip = "添加密码（↩）"
-            add.frame = NSRect(x: x + 186, y: y + 157, width: 50, height: 26)
+            add.toolTip = L("添加密码（↩）")
             add.tag = book.tableTag
-            content.addSubview(add)
             keyLoop.append(add)
 
             let del = FocusableButton(title: L("删除"), target: self, action: #selector(deletePassword(_:)))
             del.bezelStyle = .rounded
             del.controlSize = .small
             del.font = NSFont.systemFont(ofSize: 12)
-            del.toolTip = "删除选中密码（表格聚焦时按 ⌫ 或 ⌘⌫）"
-            del.frame = NSRect(x: x + 240, y: y + 157, width: 52, height: 26)
+            del.toolTip = L("删除选中密码（表格聚焦时按 ⌫ 或 ⌘⌫）")
             del.tag = book.tableTag
-            content.addSubview(del)
             keyLoop.append(del)
+
+            let fieldRow = hStack([field, add, del], spacing: 6)
+            let stack = NSStackView(views: [label, scroll, fieldRow])
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.spacing = 6
+            return stack
         }
+        let booksRow = hStack(books.map { buildBook($0) }, spacing: 24)
+        booksRow.alignment = .top
+        mainStack.addArrangedSubview(booksRow)
 
-        for (index, book) in books.enumerated() {
-            buildBook(book, x: index == 0 ? 20 : 340)
-        }
-        y += 196
+        let sep2 = separator()
+        mainStack.addArrangedSubview(sep2)
+        sep2.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
 
-        let sep2 = NSBox(frame: NSRect(x: 20, y: y, width: width - 40, height: 1))
-        sep2.boxType = .separator
-        content.addSubview(sep2)
-        y += 14
-
-        let encTitle = NSTextField(labelWithString: L("当前加密密码"))
-        encTitle.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
-        encTitle.frame = NSRect(x: 20, y: y, width: 200, height: 18)
-        content.addSubview(encTitle)
-        y += 28
-
+        mainStack.addArrangedSubview(sectionTitle(L("当前加密密码")))
         let encLabel = NSTextField(labelWithString: L("密码："))
         encLabel.font = NSFont.systemFont(ofSize: 13)
-        encLabel.frame = NSRect(x: 24, y: y + 3, width: 50, height: 18)
-        content.addSubview(encLabel)
         encryptPasswordField.font = NSFont.systemFont(ofSize: 13)
         encryptPasswordField.bezelStyle = .roundedBezel
-        encryptPasswordField.placeholderString = "「加密压缩」右键菜单使用的密码"
-        encryptPasswordField.frame = NSRect(x: 76, y: y, width: 240, height: 24)
+        encryptPasswordField.placeholderString = L("「加密压缩」右键菜单使用的密码")
         encryptPasswordField.target = self
         encryptPasswordField.action = #selector(encryptPasswordChanged)
-        content.addSubview(encryptPasswordField)
+        encryptPasswordField.widthAnchor.constraint(equalToConstant: 240).isActive = true
         keyLoop.append(encryptPasswordField)
-        let encHint = NSTextField(labelWithString: "修改后按回车或失去焦点即保存")
-        encHint.font = NSFont.systemFont(ofSize: 11)
-        encHint.textColor = .secondaryLabelColor
-        encHint.frame = NSRect(x: 326, y: y + 4, width: 240, height: 16)
-        content.addSubview(encHint)
+        let encRow = hStack([encLabel, encryptPasswordField, hint(L("修改后按回车或失去焦点即保存"))], spacing: 8)
+        mainStack.addArrangedSubview(encRow)
 
         let done = FocusableButton(title: L("完成"), target: self, action: #selector(doneClicked))
         done.bezelStyle = .rounded
         // 设置窗口里回车用于提交输入框（密码本添加 / 线程数 / 当前密码），完成改为 Esc 或 ⌘W
         done.keyEquivalent = "\u{1b}"
-        done.toolTip = "完成并关闭（Esc 或 ⌘W）"
-        done.frame = NSRect(x: width - 106, y: height - 44, width: 86, height: 28)
+        done.toolTip = L("完成并关闭（Esc 或 ⌘W）")
+        done.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(done)
         keyLoop.append(done)
+
+        NSLayoutConstraint.activate([
+            mainStack.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+            mainStack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            mainStack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            mainStack.bottomAnchor.constraint(lessThanOrEqualTo: done.topAnchor, constant: -12),
+            done.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            done.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
+        ])
 
         if let window {
             KeyLoop.connect(keyLoop, in: window, initial: checkboxRefs["openFolderAfterExtract"])
@@ -449,7 +456,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     @objc private func setDefaultClicked() {
         guard setDefaultButton.isEnabled else { return }
         setDefaultButton.isEnabled = false
-        defaultStatusLabel.stringValue = "正在设置默认打开方式…"
+        defaultStatusLabel.stringValue = L("正在设置默认打开方式…")
         Task { @MainActor in
             let settings = SettingsStore.shared.settings
             var prev = settings.previousFileTypeHandlers
@@ -458,7 +465,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             var processed = Set<String>()
             var newAssociations: [FileTypeAssociation] = []
             for (index, (ext, _)) in FileTypeCatalog.builtin.enumerated() {
-                defaultStatusLabel.stringValue = "正在设置默认打开方式（\(index + 1)/\(FileTypeCatalog.builtin.count)）…"
+                defaultStatusLabel.stringValue = L("正在设置默认打开方式（%@/%@）…", String(describing: index + 1), String(describing: FileTypeCatalog.builtin.count))
                 guard let uti = FileTypeCatalog.contentType(for: ext)?.identifier else { continue }
                 if processed.contains(uti) {
                     // 共享同一 UTI 的后缀（如 zst/tzst、xz/txz）沿用同一关联结果
@@ -493,9 +500,9 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             FileTypeAssociationManager.syncArchiveExtensions()
             setDefaultButton.isEnabled = true
             if failed.isEmpty {
-                defaultStatusLabel.stringValue = "已设为 \(succeeded) 种压缩格式的默认打开方式"
+                defaultStatusLabel.stringValue = L("已设为 %@ 种压缩格式的默认打开方式", String(describing: succeeded))
             } else {
-                defaultStatusLabel.stringValue = "已设置 \(succeeded) 种，\(failed.count) 种失败（可在「文件类型关联…」中查看）"
+                defaultStatusLabel.stringValue = L("已设置 %@ 种，%@ 种失败（可在「文件类型关联…」中查看）", String(describing: succeeded), String(describing: failed.count))
             }
         }
     }

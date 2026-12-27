@@ -60,7 +60,7 @@ final class ProgressPanelController {
         cancelButton.isBordered = false
         cancelButton.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: L("取消"))
         cancelButton.contentTintColor = .secondaryLabelColor
-        cancelButton.toolTip = "取消（\(Shortcuts.cancelOperation.display) 或 Esc）"
+        cancelButton.toolTip = L("取消（%@ 或 Esc）", String(describing: Shortcuts.cancelOperation.display))
         cancelButton.setAccessibilityLabel(L("取消当前操作"))
         cancelButton.target = self
         cancelButton.action = #selector(cancelClicked)
@@ -103,7 +103,7 @@ final class ProgressPanelController {
 
     func show(title: String) {
         titleLabel.stringValue = title
-        detailLabel.stringValue = "正在准备…"
+        detailLabel.stringValue = L("正在准备…")
         progressBar.isIndeterminate = true
         progressBar.startAnimation(nil)
         if let screen = NSScreen.main {

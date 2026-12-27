@@ -20,13 +20,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         NSApp.activate(ignoringOtherApps: true)
         NotificationCenter.default.addObserver(forName: SettingsStore.saveFailedNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
-                let message = SettingsStore.shared.lastSaveError ?? "未知错误"
-                Dialogs.alert("无法保存设置", message: "设置无法写入磁盘（\(message)），当前修改可能不会被保存。", window: WindowManager.shared.controllers.first?.window)
+                let message = SettingsStore.shared.lastSaveError ?? L("未知错误")
+                Dialogs.alert(L("无法保存设置"), message: L("设置无法写入磁盘（%@），当前修改可能不会被保存。", String(describing: message)), window: WindowManager.shared.controllers.first?.window)
             }
         }
         if let warning = SettingsStore.shared.consumeLoadWarning() {
             Task { @MainActor in
-                Dialogs.alert("设置文件无法读取", message: warning, window: WindowManager.shared.controllers.first?.window)
+                Dialogs.alert(L("设置文件无法读取"), message: warning, window: WindowManager.shared.controllers.first?.window)
             }
         }
     }
@@ -217,7 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     @objc private func showAbout() {
         let credits = NSAttributedString(
-            string: "基于官方 7-Zip \(BuildInfo.engineVersion) 命令行引擎（7zz）\n7-Zip Copyright (C) 1999-2026 Igor Pavlov\n界面交互参考 FastZip 设计",
+            string: L("基于官方 7-Zip %@ 命令行引擎（7zz）\n7-Zip Copyright (C) 1999-2026 Igor Pavlov\n界面交互参考 FastZip 设计", String(describing: BuildInfo.engineVersion)),
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
         )
         NSApp.orderFrontStandardAboutPanel(options: [
@@ -317,7 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if let url = Bundle.main.resourceURL?.appendingPathComponent("License-7zip.txt"), FileManager.default.fileExists(atPath: url.path) {
             NSWorkspace.shared.open(url)
         } else {
-            Dialogs.alert("7-Zip 许可", message: "7-Zip 以 GNU LGPL 为主许可，部分代码使用 unRAR restriction 与 BSD 许可。", style: .informational)
+            Dialogs.alert(L("7-Zip 许可"), message: L("7-Zip 以 GNU LGPL 为主许可，部分代码使用 unRAR restriction 与 BSD 许可。"), style: .informational)
         }
     }
 

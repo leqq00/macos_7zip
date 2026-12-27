@@ -118,11 +118,11 @@ enum CompressionTargetCheck {
     static func validate(archive: URL, sources: [URL], deleteOriginals: Bool) -> String? {
         let target = normalizedPath(archive)
         for source in sources where normalizedPath(source) == target {
-            return "压缩包的保存位置不能与要压缩的文件相同，请更换名称或保存位置。"
+            return L("压缩包的保存位置不能与要压缩的文件相同，请更换名称或保存位置。")
         }
         if deleteOriginals {
             for source in sources where sourceContainsTarget(source: source, target: archive) {
-                return "压缩包位于要压缩的文件夹「\(source.lastPathComponent)」内，无法同时删除原文件。请更换保存位置，或取消勾选「压缩完成后删除原文件」。"
+                return L("压缩包位于要压缩的文件夹「%@」内，无法同时删除原文件。请更换保存位置，或取消勾选「压缩完成后删除原文件」。", String(describing: source.lastPathComponent))
             }
         }
         return nil
@@ -145,7 +145,7 @@ struct CompressionOptions: Codable, Equatable, Sendable {
     var excludePatterns: [String] = CompressionExclusions.defaults
 
     static let levelTitles: [(Int, String)] = [
-        (0, "仅存储"), (1, "最快"), (3, "快速"), (5, "标准"), (7, "最大"), (9, "极限"),
+        (0, L("仅存储")), (1, L("最快")), (3, L("快速")), (5, L("标准")), (7, L("最大")), (9, L("极限")),
     ]
 
     init() {}

@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 
 /// 将字节数格式化为界面显示文本（如 "37.7 MB"、"676 字节"）。
 func formatBytes(_ bytes: Int64) -> String {
-    if bytes < 0 { return "0 字节" }
-    if bytes < 1024 { return "\(bytes) 字节" }
+    if bytes < 0 { return L("0 字节") }
+    if bytes < 1024 { return L("%@ 字节", String(describing: bytes)) }
     let kb = Double(bytes) / 1024.0
     if kb < 1024 { return String(format: "%.1f KB", kb) }
     let mb = kb / 1024.0
@@ -44,30 +44,30 @@ func parseSevenZipDate(_ raw: String) -> Date? {
 
 /// 剩余时间文本（"大约 28 秒"）。
 func formatRemaining(_ seconds: Double) -> String {
-    if seconds < 1 || !seconds.isFinite { return "不到 1 秒" }
+    if seconds < 1 || !seconds.isFinite { return L("不到 1 秒") }
     let total = Int(seconds.rounded())
-    if total < 60 { return "\(total) 秒" }
+    if total < 60 { return L("%@ 秒", String(describing: total)) }
     let m = total / 60
     let s = total % 60
-    if m < 60 { return s == 0 ? "\(m) 分钟" : "\(m) 分 \(s) 秒" }
+    if m < 60 { return s == 0 ? L("%@ 分钟", String(describing: m)) : L("%@ 分 %@ 秒", String(describing: m), String(describing: s)) }
     let h = m / 60
-    return "\(h) 小时 \(m % 60) 分"
+    return L("%@ 小时 %@ 分", String(describing: h), String(describing: m % 60))
 }
 
 private let knownKinds: [String: String] = [
-    "png": "PNG 图像", "jpg": "JPEG 图像", "jpeg": "JPEG 图像", "gif": "GIF 图像",
-    "bmp": "BMP 图像", "webp": "WebP 图像", "heic": "HEIC 图像", "tiff": "TIFF 图像", "tif": "TIFF 图像",
-    "svg": "SVG 图像", "ico": "图标", "icns": "图标",
-    "txt": "文本", "md": "Markdown 文档", "json": "JSON 文件", "xml": "XML 文件", "plist": "属性列表",
-    "html": "HTML 文件", "htm": "HTML 文件", "css": "CSS 文件", "js": "JavaScript 文件", "ts": "TypeScript 文件",
-    "swift": "Swift 源码", "go": "Go 源码", "py": "Python 脚本", "sh": "Shell 脚本", "c": "C 源码", "h": "C 头文件",
-    "cpp": "C++ 源码", "rs": "Rust 源码", "java": "Java 源码", "yml": "YAML 文件", "yaml": "YAML 文件",
-    "csv": "CSV 文件", "log": "日志", "ini": "配置文件", "conf": "配置文件",
-    "pdf": "PDF 文稿", "rtf": "RTF 文稿",
-    "mp3": "MP3 音频", "wav": "WAV 音频", "flac": "FLAC 音频", "aac": "AAC 音频", "m4a": "M4A 音频",
-    "mp4": "MP4 影片", "mov": "QuickTime 影片", "mkv": "MKV 影片", "avi": "AVI 影片", "webm": "WebM 影片",
-    "dmg": "磁盘映像", "exe": "Windows 可执行文件", "dll": "Windows 动态库", "app": "应用程序",
-    "dylib": "动态库", "ttf": "TrueType 字体", "otf": "OpenType 字体", "epub": "EPUB 电子书",
+    "png": L("PNG 图像"), "jpg": L("JPEG 图像"), "jpeg": L("JPEG 图像"), "gif": L("GIF 图像"),
+    "bmp": L("BMP 图像"), "webp": L("WebP 图像"), "heic": L("HEIC 图像"), "tiff": L("TIFF 图像"), "tif": L("TIFF 图像"),
+    "svg": L("SVG 图像"), "ico": L("图标"), "icns": L("图标"),
+    "txt": L("文本"), "md": L("Markdown 文档"), "json": L("JSON 文件"), "xml": L("XML 文件"), "plist": L("属性列表"),
+    "html": L("HTML 文件"), "htm": L("HTML 文件"), "css": L("CSS 文件"), "js": L("JavaScript 文件"), "ts": L("TypeScript 文件"),
+    "swift": L("Swift 源码"), "go": L("Go 源码"), "py": L("Python 脚本"), "sh": L("Shell 脚本"), "c": L("C 源码"), "h": L("C 头文件"),
+    "cpp": L("C++ 源码"), "rs": L("Rust 源码"), "java": L("Java 源码"), "yml": L("YAML 文件"), "yaml": L("YAML 文件"),
+    "csv": L("CSV 文件"), "log": L("日志"), "ini": L("配置文件"), "conf": L("配置文件"),
+    "pdf": L("PDF 文稿"), "rtf": L("RTF 文稿"),
+    "mp3": L("MP3 音频"), "wav": L("WAV 音频"), "flac": L("FLAC 音频"), "aac": L("AAC 音频"), "m4a": L("M4A 音频"),
+    "mp4": L("MP4 影片"), "mov": L("QuickTime 影片"), "mkv": L("MKV 影片"), "avi": L("AVI 影片"), "webm": L("WebM 影片"),
+    "dmg": L("磁盘映像"), "exe": L("Windows 可执行文件"), "dll": L("Windows 动态库"), "app": L("应用程序"),
+    "dylib": L("动态库"), "ttf": L("TrueType 字体"), "otf": L("OpenType 字体"), "epub": L("EPUB 电子书"),
 ]
 
 /// 列表中「种类」列文本。压缩包类型说明统一取自 `FileTypeCatalog`。
@@ -80,7 +80,7 @@ func kindString(forName name: String, isDirectory: Bool) -> String {
     if let type = UTType(filenameExtension: ext), let desc = type.localizedDescription {
         return desc
     }
-    return "\(ext.uppercased()) 文件"
+    return L("%@ 文件", String(describing: ext.uppercased()))
 }
 
 /// 预览面板对某个条目的处理方式。
@@ -121,9 +121,9 @@ func isTextLikeExtension(_ ext: String) -> Bool {
 /// 按扩展名取系统文件图标（替代已弃用的 NSWorkspace.icon(forFileType:)）。
 /// 按扩展名缓存，避免列表/网格/快速查看每次刷新都查询 LaunchServices 与 UTType。
 /// 返回的是共享缓存对象：调用方只能设置到 NSImageView 上，不能修改 image.size（由视图约束/ frame 控制尺寸）。
-private let fileIconCache = NSCache<NSString, NSImage>()
+@MainActor private let fileIconCache = NSCache<NSString, NSImage>()
 
-func fileIcon(forExtension ext: String) -> NSImage {
+@MainActor func fileIcon(forExtension ext: String) -> NSImage {
     let lower = ext.lowercased()
     let key = (lower.isEmpty ? "__data__" : lower) as NSString
     if let cached = fileIconCache.object(forKey: key) { return cached }

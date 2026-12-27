@@ -20,7 +20,7 @@ enum SevenZipError: LocalizedError, Sendable {
         case .cancelled:
             return L("操作已取消")
         case .failed(let code, let message):
-            return message.isEmpty ? "7-Zip 执行失败（退出码 \(code)）" : message
+            return message.isEmpty ? L("7-Zip 执行失败（退出码 %@）", String(describing: code)) : message
         }
     }
 }

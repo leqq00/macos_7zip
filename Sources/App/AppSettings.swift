@@ -113,7 +113,7 @@ final class SettingsStore {
             // 不静默丢弃：先把损坏文件备份出来，再使用默认设置，并在启动后提示用户。
             let backupURL = corruptBackupURL()
             try? fm.copyItem(at: fileURL, to: backupURL)
-            loadWarning = "无法读取设置文件（\(error.localizedDescription)）。已备份原文件到 \(backupURL.lastPathComponent)，本次使用默认设置。"
+            loadWarning = L("无法读取设置文件（%@）。已备份原文件到 %@，本次使用默认设置。", String(describing: error.localizedDescription), String(describing: backupURL.lastPathComponent))
             settings = AppSettings()
         }
     }

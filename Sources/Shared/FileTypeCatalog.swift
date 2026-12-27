@@ -24,7 +24,7 @@ enum FileTypeCatalog {
 
     /// 内置类型（顺序稳定）：后缀 + 中文说明。
     static let builtin: [(ext: String, title: String)] = ArchiveNaming.archiveExtensionOrder.map {
-        ($0, builtinTitles[$0] ?? "自定义类型")
+        ($0, builtinTitles[$0] ?? L("自定义类型"))
     }
     static let builtinExtensions: [String] = builtin.map(\.ext)
     static let builtinSet: Set<String> = Set(builtinExtensions)
@@ -51,7 +51,7 @@ enum FileTypeCatalog {
     }
 
     static func title(for ext: String) -> String {
-        builtinTitles[ext.lowercased()] ?? "自定义类型"
+        builtinTitles[ext.lowercased()] ?? L("自定义类型")
     }
 
     /// 后缀对应的 UTI（动态 UTI 对任意合法后缀也有效）。

@@ -50,37 +50,37 @@ final class FinderSync: FIFinderSync {
         let menu = NSMenu(title: "")
 
         if hasArchive {
-            addItem(menu, title: "解压到单独文件夹", action: .extractSeparate, paths: paths, symbol: "folder")
-            addItem(menu, title: "解压到当前文件夹", action: .extractHere, paths: paths, symbol: "folder.fill")
-            addItem(menu, title: "解压到当前文件夹并删除原压缩包", action: .extractHereDelete, paths: paths, symbol: "trash")
-            addItem(menu, title: "解压到单独文件夹并删除原压缩包", action: .extractSeparateDelete, paths: paths, symbol: "trash.fill")
+            addItem(menu, title: L("解压到单独文件夹"), action: .extractSeparate, paths: paths, symbol: "folder")
+            addItem(menu, title: L("解压到当前文件夹"), action: .extractHere, paths: paths, symbol: "folder.fill")
+            addItem(menu, title: L("解压到当前文件夹并删除原压缩包"), action: .extractHereDelete, paths: paths, symbol: "trash")
+            addItem(menu, title: L("解压到单独文件夹并删除原压缩包"), action: .extractSeparateDelete, paths: paths, symbol: "trash.fill")
             menu.addItem(.separator())
         }
 
-        addItem(menu, title: "秒速打包为“归档.7z”", action: .quick7z, paths: paths, symbol: "bolt")
-        addItem(menu, title: "秒速打包为“归档.zip”", action: .quickZip, paths: paths, symbol: "bolt")
-        addItem(menu, title: "秒速打包到单独的 7Z", action: .quick7zSeparate, paths: paths, symbol: "bolt.fill")
-        addItem(menu, title: "秒速打包到单独的 zip", action: .quickZipSeparate, paths: paths, symbol: "bolt.fill")
+        addItem(menu, title: L("秒速打包为“归档.7z”"), action: .quick7z, paths: paths, symbol: "bolt")
+        addItem(menu, title: L("秒速打包为“归档.zip”"), action: .quickZip, paths: paths, symbol: "bolt")
+        addItem(menu, title: L("秒速打包到单独的 7Z"), action: .quick7zSeparate, paths: paths, symbol: "bolt.fill")
+        addItem(menu, title: L("秒速打包到单独的 zip"), action: .quickZipSeparate, paths: paths, symbol: "bolt.fill")
         menu.addItem(.separator())
 
-        addItem(menu, title: "压缩为“归档.7z”", action: .compress7z, paths: paths, symbol: "archivebox")
-        addItem(menu, title: "压缩为“归档.zip”", action: .compressZip, paths: paths, symbol: "archivebox")
-        addItem(menu, title: "压缩到单独的 7Z", action: .compress7zSeparate, paths: paths, symbol: "archivebox.fill")
-        addItem(menu, title: "压缩到单独的 zip", action: .compressZipSeparate, paths: paths, symbol: "archivebox.fill")
+        addItem(menu, title: L("压缩为“归档.7z”"), action: .compress7z, paths: paths, symbol: "archivebox")
+        addItem(menu, title: L("压缩为“归档.zip”"), action: .compressZip, paths: paths, symbol: "archivebox")
+        addItem(menu, title: L("压缩到单独的 7Z"), action: .compress7zSeparate, paths: paths, symbol: "archivebox.fill")
+        addItem(menu, title: L("压缩到单独的 zip"), action: .compressZipSeparate, paths: paths, symbol: "archivebox.fill")
         menu.addItem(.separator())
 
-        addItem(menu, title: "加密压缩为“归档.7z”", action: .encrypt7z, paths: paths, symbol: "lock")
-        addItem(menu, title: "加密压缩为“归档.zip”", action: .encryptZip, paths: paths, symbol: "lock")
-        addItem(menu, title: "加密压缩到单独的 7Z", action: .encrypt7zSeparate, paths: paths, symbol: "lock.fill")
-        addItem(menu, title: "加密压缩到单独的 zip", action: .encryptZipSeparate, paths: paths, symbol: "lock.fill")
+        addItem(menu, title: L("加密压缩为“归档.7z”"), action: .encrypt7z, paths: paths, symbol: "lock")
+        addItem(menu, title: L("加密压缩为“归档.zip”"), action: .encryptZip, paths: paths, symbol: "lock")
+        addItem(menu, title: L("加密压缩到单独的 7Z"), action: .encrypt7zSeparate, paths: paths, symbol: "lock.fill")
+        addItem(menu, title: L("加密压缩到单独的 zip"), action: .encryptZipSeparate, paths: paths, symbol: "lock.fill")
         menu.addItem(.separator())
 
-        addItem(menu, title: "自定义压缩…", action: .customCompress, paths: paths, symbol: "slider.horizontal.3")
-        addItem(menu, title: "设置加密密码…", action: .setPassword, paths: paths, symbol: "key")
+        addItem(menu, title: L("自定义压缩…"), action: .customCompress, paths: paths, symbol: "slider.horizontal.3")
+        addItem(menu, title: L("设置加密密码…"), action: .setPassword, paths: paths, symbol: "key")
 
         if hasArchive {
             menu.addItem(.separator())
-            addItem(menu, title: "用 7-Zip GUI 打开", action: .open, paths: paths, symbol: "app")
+            addItem(menu, title: L("用 7-Zip GUI 打开"), action: .open, paths: paths, symbol: "app")
         }
         return menu
     }

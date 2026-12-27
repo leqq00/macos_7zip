@@ -65,7 +65,7 @@ final class ExcludeRulesPromptHelper: NSObject {
         resetButton.bezelStyle = .rounded
         resetButton.controlSize = .small
         resetButton.font = NSFont.systemFont(ofSize: 12)
-        resetButton.toolTip = "恢复默认排除规则（Tab 切换焦点，空格触发）"
+        resetButton.toolTip = L("恢复默认排除规则（Tab 切换焦点，空格触发）")
         resetButton.frame = NSRect(x: 0, y: 132, width: 88, height: 24)
         view.addSubview(resetButton)
     }

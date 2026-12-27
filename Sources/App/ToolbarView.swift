@@ -212,16 +212,16 @@ final class ToolbarView: NSView {
         filterPopup.addItems(withTitles: ArchiveFilter.allCases.map(\.title))
         filterPopup.target = self
         filterPopup.action = #selector(filterChanged)
-        filterPopup.toolTip = "按文件类型过滤列表（\(Shortcuts.filter(0).display) – \(Shortcuts.filter(ArchiveFilter.allCases.count - 1).display)）"
+        filterPopup.toolTip = L("按文件类型过滤列表（%@ – %@）", String(describing: Shortcuts.filter(0).display), String(describing: Shortcuts.filter(ArchiveFilter.allCases.count - 1).display))
         addSubview(filterPopup)
 
         viewSegment.segmentCount = 2
         viewSegment.trackingMode = .selectOne
         viewSegment.segmentStyle = .rounded
-        viewSegment.setImage(NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "列表"), forSegment: 0)
-        viewSegment.setImage(NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "网格"), forSegment: 1)
-        viewSegment.setToolTip("列表视图（\(Shortcuts.listView.display)）", forSegment: 0)
-        viewSegment.setToolTip("网格视图（\(Shortcuts.gridView.display)）", forSegment: 1)
+        viewSegment.setImage(NSImage(systemSymbolName: "list.bullet", accessibilityDescription: L("列表")), forSegment: 0)
+        viewSegment.setImage(NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: L("网格")), forSegment: 1)
+        viewSegment.setToolTip(L("列表视图（%@）", String(describing: Shortcuts.listView.display)), forSegment: 0)
+        viewSegment.setToolTip(L("网格视图（%@）", String(describing: Shortcuts.gridView.display)), forSegment: 1)
         viewSegment.selectedSegment = 0
         viewSegment.target = self
         viewSegment.action = #selector(viewModeChanged)

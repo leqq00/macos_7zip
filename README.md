@@ -313,7 +313,7 @@ macos_7zip/
 - **修改压缩包**：删除 / 清理 / 重命名通过 `7zz d` / `rn` 完成（仅 7z / zip / tar 等支持修改的格式；tar.gz 等会给出提示）；加密 7z 会带 `-p` 密码；所有条目/源文件名参数前统一加 `--`，防止以 `-` 开头的名称被 7zz 当作开关。
 - **扩展通信与 URL 回调安全**：Finder 扩展只负责构建菜单，点击后用 `NSWorkspace.open` 打开 `sevenzip://action/<name>?paths=<base64url JSON>`（scheme 必须以字母开头，不能是 `7zipgui`）；主应用启动时通过 `LSSetDefaultHandlerForURLScheme` 注册处理者。`ActionRouter` 只接受已存在的绝对路径、标准化并去重；来自 URL 的所有写操作都要用户确认；快捷解压统一使用 `.rename` 覆盖策略，绝不静默覆盖已有文件。
 - **单一事实源**：内置压缩包后缀顺序集中在 `ArchiveNaming.archiveExtensionOrder`，`FileTypeCatalog.builtin`、归档判定、过滤器与 `Formatting` 种类文本均由此派生；`Resources/Info.plist` 的 `CFBundleShortVersionString` 与 `ZIP7EngineVersion` 由 `build.sh` 生成 `BuildInfo.swift`；自测校验主 Info.plist 文档类型后缀集合与 `FileTypeCatalog` 一致、三个 plist 版本号一致。
-- **并发模型**：`AppKit` 控制器、`Workflow`、`OperationRunner`、`SettingsStore` 等主 Actor 隔离；构建启用 `-strict-concurrency=targeted`。`SevenZip` 显式声明 `@unchecked Sendable`（可变 wrapped tar 缓存由 `cacheLock` 保护），`AppSettings`/`ArchiveInfo`/`ProgressUpdate` 等跨边界类型标注 `Sendable`。进度更新经锁节流后 `Task { @MainActor }` 回到面板；`OperationRunner` 串行调度 active/pending，取消当前操作时终止当前 7zz 并丢弃排队任务（避免取消后链式重启）。
+- **并发模型**：`AppKit` 控制器、`Workflow`、`OperationRunner`、`SettingsStore` 等主 Actor 隔离；四个编译目标全部使用 **Swift 6 语言模式**（`-swift-version 6`，完整严格并发检查，零警告）。`SevenZip` 显式声明 `@unchecked Sendable`（可变 wrapped tar 缓存由 `cacheLock` 保护），`AppSettings`/`ArchiveInfo`/`ProgressUpdate` 等跨边界类型标注 `Sendable`。进度更新经锁节流后 `Task { @MainActor }` 回到面板；`OperationRunner` 串行调度 active/pending，取消当前操作时终止当前 7zz 并丢弃排队任务（避免取消后链式重启）。
 - **大归档保护**：列表输出按行流式解析（`ListParser`），不再把完整 `-slt` 文本与中间字典同时驻留内存；单行上限 1MB、条目上限 300,000（含 Quick Look 路径），超限给出明确错误；`list(onProgress:)` 约每 100ms 报告已解析条目数，打开窗口时在标题栏显示「正在打开…（N 个条目）」。
 - **密码与 URL 回调可测试性**：`Workflow.Dependencies` 可注入列表/校验/密码本/弹窗/记住密码，`ActionRouter.Dependencies` 可注入确认/提示/分发；测试覆盖外部确认拒绝/通过、内部不确认、只读不确认、无效路径拒绝，以及密码本命中、弹窗重试、取消记住密码等分支。
 - **测试与发布分离**：自测和离屏截图工具在 `Tests/` 中独立编译为 `build/bin/7ZipGUI-tests`，正式 App 的 `main.swift` 只启动 GUI；`ZIP7_7ZZ_PATH` 环境变量覆盖仅测试/调试构建有效，正式构建只信任 App 内置 `7zz`。
@@ -332,8 +332,8 @@ macos_7zip/
 - 文件类型关联通过 LaunchServices（`NSWorkspace.setDefaultApplication`）设置：取消勾选时若 macOS 拒绝改回系统自带应用（如归档实用工具、磁盘工具）或该类型没有其他候选应用（例如新关联的自定义动态 UTI 只有本应用一个候选），会保留勾选并在状态栏提示，可在访达「显示简介 → 打开方式」中手动更改；已添加的自定义后缀可直接删除（从本应用类型列表和识别范围移除，系统默认打开方式仍需手动更改）。Finder 右键「解压」菜单仍只识别内置压缩包类型，自定义后缀可通过双击、拖入主窗口或「用 7-Zip GUI 打开」访问。
 - 密码本与当前加密密码保存在权限 0600 的 `settings.json` 中（未使用 Keychain：ad-hoc 签名下 Keychain ACL 不稳定），仅适合本机自用；密码本列表已改为掩码显示。
 - 来自 URL scheme 的写操作需要用户确认（安全策略），因此 Finder 右键执行首次会多一次确认步骤；`--snapshot` / `--selftest` 仅存在于测试二进制 `build/bin/7ZipGUI-tests`，正式 App 不提供这两个参数。
-- 本地化：已接入 `L()`（中文原文为 key）+ `zh-Hans`/`en` `Localizable.strings`，并覆盖主菜单、工具栏、过滤器、解压对话框、格式目录、错误信息与部分设置/文件类型界面；剩余动态提示与设置/压缩/文件类型窗口的部分文案仍为中文，按窗口持续迁移。
-- 布局：解压对话框已迁移 NSStackView + Auto Layout；压缩对话框、设置窗口与文件类型窗口仍使用手算 frame 布局（尚未统一迁移）。
+- 本地化：已接入 `L()`（中文原文为 key）+ `zh-Hans`/`en` `Localizable.strings`（约 500 条文案，英文翻译完整）；主应用、Finder 扩展与 Quick Look 扩展各自携带 `.lproj` 资源；所有源码中的用户可见中文均已通过 `L(...)` 包装（含带参数格式串 `L("…%@…", 参数)`）。
+- 布局：解压对话框、压缩对话框、设置窗口与文件类型窗口均已迁移 NSStackView / NSGridView + Auto Layout（`SheetBuilder.addAutoLayoutActionButtons` 统一底部按钮）；主窗口与工具栏沿用原有布局实现。
 
 ## 许可与致谢
 

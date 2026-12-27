@@ -50,6 +50,7 @@ final class KeyTableView: NSTableView {
 }
 
 /// 按给定顺序把控件串成 Tab 循环，并关闭系统的自动重算（避免顺序被系统打乱）。
+@MainActor
 enum KeyLoop {
     static func connect(_ views: [NSView], in window: NSWindow, initial: NSView? = nil) {
         guard !views.isEmpty else { return }
@@ -306,10 +307,10 @@ final class WelcomeView: NSView {
 
     private let iconView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "7-Zip GUI")
-    private let subtitleLabel = NSTextField(labelWithString: "拖入压缩包即可浏览、解压与压缩")
+    private let subtitleLabel = NSTextField(labelWithString: L("拖入压缩包即可浏览、解压与压缩"))
     private let openButton = FocusableButton()
     private let compressButton = FocusableButton()
-    private let recentTitle = NSTextField(labelWithString: "最近打开")
+    private let recentTitle = NSTextField(labelWithString: L("最近打开"))
     private let recentStack = NSStackView()
     private var recentURLs: [URL] = []
     private var recentButtons: [NSButton] = []
@@ -341,7 +342,7 @@ final class WelcomeView: NSView {
         openButton.font = NSFont.systemFont(ofSize: 13)
         openButton.target = self
         openButton.action = #selector(openClicked)
-        openButton.toolTip = "打开压缩包（\(Shortcuts.openArchive.display)）"
+        openButton.toolTip = L("打开压缩包（%@）", String(describing: Shortcuts.openArchive.display))
         addSubview(openButton)
 
         compressButton.title = L("压缩文件或文件夹…")
@@ -350,7 +351,7 @@ final class WelcomeView: NSView {
         compressButton.font = NSFont.systemFont(ofSize: 13)
         compressButton.target = self
         compressButton.action = #selector(compressClicked)
-        compressButton.toolTip = "压缩文件或文件夹（\(Shortcuts.newArchive.display)）"
+        compressButton.toolTip = L("压缩文件或文件夹（%@）", String(describing: Shortcuts.newArchive.display))
         addSubview(compressButton)
 
         recentTitle.font = NSFont.systemFont(ofSize: 11, weight: .medium)
@@ -389,7 +390,7 @@ final class WelcomeView: NSView {
             b.font = NSFont.systemFont(ofSize: 12)
             b.contentTintColor = .controlAccentColor
             b.tag = i
-            b.toolTip = "\(url.path)\n快捷键 \(Shortcuts.recent(i + 1).display)"
+            b.toolTip = L("%@\n快捷键 %@", String(describing: url.path), String(describing: Shortcuts.recent(i + 1).display))
             recentStack.addArrangedSubview(b)
             recentButtons.append(b)
         }

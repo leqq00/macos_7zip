@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### Swift 6 / 本地化 / Auto Layout 完成（最新）
+
+- 四个编译目标（主应用、测试二进制、Finder 扩展、Quick Look 扩展）全部切换为 **Swift 6 语言模式**（`-swift-version 6`），完整严格并发检查零错误零警告：
+  - `runInBackground` / `runInBackgroundResult` 改为 `@Sendable` 工作闭包 + 结果类型 `Sendable` 约束，并用 `LockedBox`/`UncheckedSendableBox` 收敛受锁保护的状态；
+  - `ArchiveNaming` 锁保护的后缀表、`Formatting` 图标缓存（主 Actor）、`LabelCellFactory`/`KeyLoop`/`FocusableSupport` 等补齐隔离标注；
+  - `SevenZip.run`/`list`/`streamExtractToFile` 的并发缓冲改用 `LockedBox`，消除捕获可变 var 的并发警告；`ArchiveWindowController`/`SettingsWindowController` 的通知观察者改为 selector 或 `MainActor.assumeIsolated`，适配 nonisolated deinit；
+  - Quick Look `preparePreviewOfFile` 改为 `nonisolated` 入口 + `Task { @MainActor }` 更新界面。
+- 本地化全覆盖：剩余所有源码用户可见中文均包装为 `L(...)`/`L("…%@…", 参数)`（含动态状态、弹窗、设置/压缩/文件类型窗口、Finder 菜单、Quick Look 预览与错误信息），补齐约 500 条英文翻译；Finder/Quick Look 扩展包内也复制 `.lproj` 资源。
+- Auto Layout 全覆盖：`CompressSheetController` 使用 NSGridView + NSStackView；`SettingsWindowController` 与 `FileTypeWindowController` 使用分组 NSStackView + Auto Layout；与既有解压对话框统一。
+- 测试：209 项通过（Swift 6 编译零警告；`make snapshots` 全部界面可渲染）。
+
 ### 并发硬化与收口（本轮）
 
 - 启用 `-strict-concurrency=targeted`：UI 控制器、`Workflow`、`OperationRunner`、`SettingsStore` 标注 `@MainActor`；`SevenZip`/模型/进度类型显式 `Sendable` 或 `@unchecked Sendable` + 锁说明。

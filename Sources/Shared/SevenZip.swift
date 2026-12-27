@@ -87,21 +87,20 @@ final class SevenZip: @unchecked Sendable {
         process.standardError = errPipe
         process.standardInput = FileHandle.nullDevice
 
-        let lock = NSLock()
         let outputLock = NSLock()
-        var outData = Data()
-        var errData = Data()
+        let buffer = LockedBox((out: Data(), err: Data()))
+        let boxedOnOutput = onOutput.map { UncheckedSendableBox(value: $0) }
         let group = DispatchGroup()
 
-        func pump(_ handle: FileHandle, isErr: Bool) {
+        // 两个读取线程共享同一 Sendable 闭包：字节缓冲由 LockedBox 互斥，进度回调由 outputLock 串行。
+        let pump: @Sendable (FileHandle, Bool) -> Void = { handle, isErr in
             while true {
                 let chunk = handle.availableData
                 if chunk.isEmpty { break }
-                lock.lock()
-                if isErr { errData.append(chunk) } else { outData.append(chunk) }
-                lock.unlock()
-                if let onOutput {
-                    // stdout/stderr 两个读取线程串行回调，保证 ProgressParser 与进度回调没有数据竞争
+                buffer.withLock { state in
+                    if isErr { state.err.append(chunk) } else { state.out.append(chunk) }
+                }
+                if let onOutput = boxedOnOutput?.value {
                     outputLock.lock()
                     onOutput(chunk)
                     outputLock.unlock()
@@ -118,22 +117,19 @@ final class SevenZip: @unchecked Sendable {
         }
         group.enter()
         DispatchQueue.global(qos: .userInitiated).async {
-            pump(outPipe.fileHandleForReading, isErr: false)
+            pump(outPipe.fileHandleForReading, false)
             group.leave()
         }
         group.enter()
         DispatchQueue.global(qos: .userInitiated).async {
-            pump(errPipe.fileHandleForReading, isErr: true)
+            pump(errPipe.fileHandleForReading, true)
             group.leave()
         }
         register?(process)
         process.waitUntilExit()
         group.wait()
 
-        lock.lock()
-        let out = outData
-        let err = errData
-        lock.unlock()
+        let (out, err) = buffer.withLock { ($0.out, $0.err) }
         return RunOutcome(exitCode: process.terminationStatus,
                           terminationReason: process.terminationReason,
                           stdout: String(decoding: out, as: UTF8.self),
